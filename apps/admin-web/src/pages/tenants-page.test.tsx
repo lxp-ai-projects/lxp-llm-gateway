@@ -491,3 +491,65 @@ test('TenantsPage exposes tenant provider credential lifecycle actions', () => {
     1,
   );
 });
+
+test('TenantsPage makes provider management discoverable and supports tenant key setup', async () => {
+  const configuration = {
+    id: 'configuration-1', tenantId: 'tenant-1', providerId: 'openai',
+    providerDisplayName: 'OpenAI', providerStatus: 'active' as const,
+    enabled: true, defaultTextModel: null, defaultImageModel: null,
+    credentialMode: 'tenant_byok' as const, preferUserCredentials: false,
+    allowPlatformFallback: false, allowTenantFallback: true,
+    createdAt: null, updatedAt: null,
+  };
+  const controller = createController({
+    providerConfigurations: [configuration],
+    editProviderConfigurationOpened: true,
+    selectedProviderConfiguration: configuration,
+    editProviderCredentialMode: 'tenant_byok',
+    tenantCredentialLabel: 'Organization key',
+    tenantCredentialApiToken: 'seed-token',
+  });
+  useTenantsControllerMock.mockReturnValue(controller);
+  renderWithProviders(<TenantsPage />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Provider Configurations' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Manage provider' }));
+  expect(controller.onOpenEditProviderConfiguration).toHaveBeenCalledWith(configuration);
+  const dialog = screen.getByRole('dialog', { name: 'Provider configuration' });
+  expect(within(dialog).getByText('Credential strategy')).toBeInTheDocument();
+  expect(within(dialog).getByText(/Organization-managed key/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/A tenant credential is stored encrypted/)).toBeInTheDocument();
+  expect(within(dialog).getByText('Not configured')).toBeInTheDocument();
+  fireEvent.change(within(dialog).getByLabelText('API token'), { target: { value: 'new-token' } });
+  expect(controller.onTenantCredentialApiTokenChange).toHaveBeenCalledWith('new-token');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save credential' }));
+  expect(controller.handleSaveTenantProviderCredential).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Test configuration' }));
+  expect(controller.handleTestTenantProviderConfiguration).toHaveBeenCalledTimes(1);
+});
+
+test('TenantsPage shows hybrid fallback controls and the tested credential scope', () => {
+  const configuration = {
+    id: 'configuration-1', tenantId: 'tenant-1', providerId: 'openai',
+    providerDisplayName: 'OpenAI', providerStatus: 'active' as const,
+    enabled: true, defaultTextModel: null, defaultImageModel: null,
+    credentialMode: 'hybrid' as const, preferUserCredentials: true,
+    allowPlatformFallback: true, allowTenantFallback: true,
+    createdAt: null, updatedAt: null,
+  };
+  const controller = createController({
+    editProviderConfigurationOpened: true,
+    selectedProviderConfiguration: configuration,
+    editProviderCredentialMode: 'hybrid',
+    testTenantProviderConfigurationResult: {
+      canResolve: true, message: 'Credential resolved.', resolvedCredentialScope: 'tenant',
+    },
+  });
+  useTenantsControllerMock.mockReturnValue(controller);
+  renderWithProviders(<TenantsPage />);
+  const dialog = screen.getByRole('dialog', { name: 'Provider configuration' });
+  expect(within(dialog).getByText('Hybrid behavior')).toBeInTheDocument();
+  expect(within(dialog).getByText('Credential used: Tenant')).toBeInTheDocument();
+  expect(within(dialog).getByRole('switch', { name: /Prefer user credentials/ })).toBeEnabled();
+  expect(within(dialog).getByRole('switch', { name: /Allow tenant fallback/ })).toBeEnabled();
+  expect(within(dialog).getByRole('switch', { name: /Allow platform fallback/ })).toBeEnabled();
+});

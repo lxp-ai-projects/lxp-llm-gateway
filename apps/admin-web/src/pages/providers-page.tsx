@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ProviderCredentialForm } from '../features/providers/components/provider-credential-form';
 import { ProviderCredentialsPanel } from '../features/providers/components/provider-credentials-panel';
 import { ProviderDefaultsForm } from '../features/providers/components/provider-defaults-form';
+import { GatewayModelsDiagnostic } from '../features/providers/components/gateway-models-diagnostic';
 import { useProvidersController } from '../features/providers/hooks/use-providers-controller';
 import { PageHeader } from '../components/page-header';
 import { getActiveTenantLabel } from '../lib/tenant-context';
@@ -28,6 +29,9 @@ export function ProvidersPage() {
     currentDefaultImageModel,
     currentDefaultImageProviderDisplayName,
     currentDefaultImageProviderId,
+    currentDefaultVideoModel,
+    currentDefaultVideoProviderDisplayName,
+    currentDefaultVideoProviderId,
     defaultModel,
     defaultModelOptions,
     defaultProviderId,
@@ -50,6 +54,10 @@ export function ProvidersPage() {
     handleExistingCredentialEdit,
     handleExistingCredentialReplace,
     isDeleteCredentialPending,
+    isToggleCredentialPending,
+    toggleCredential,
+    toggleCredentialError,
+    toggleCredentialSuccess,
     isCredentialPending,
     isDefaultsPending,
     isModelLoading,
@@ -154,9 +162,16 @@ export function ProvidersPage() {
               currentDefaultImageProviderDisplayName
             }
             currentDefaultImageProviderId={currentDefaultImageProviderId}
+            currentDefaultVideoModel={currentDefaultVideoModel}
+            currentDefaultVideoProviderDisplayName={currentDefaultVideoProviderDisplayName}
+            currentDefaultVideoProviderId={currentDefaultVideoProviderId}
             deleteCredentialError={deleteCredentialError}
             deleteCredentialSuccessMessage={deleteCredentialSuccessMessage}
             isDeleteCredentialPending={isDeleteCredentialPending}
+            isToggleCredentialPending={isToggleCredentialPending}
+            toggleCredentialError={toggleCredentialError}
+            toggleCredentialSuccess={toggleCredentialSuccess}
+            onToggleCredential={toggleCredential}
             onCancelDeleteCredential={onCancelDeleteCredential}
             onConfirmDeleteCredential={confirmDeleteCredential}
             onDeleteCredential={deleteCredential}
@@ -164,6 +179,7 @@ export function ProvidersPage() {
           />
         </Grid.Col>
       </Grid>
+      <GatewayModelsDiagnostic providerOptions={providerOptions} />
       <Alert color="blue" mt="lg" title={t('providers.boundaryTitle')}>
         {t('providers.boundaryDescription')}
       </Alert>

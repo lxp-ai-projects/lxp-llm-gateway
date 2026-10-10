@@ -56,6 +56,8 @@ export function useProvidersController() {
   >(null);
   const [deleteCredentialSuccessMessage, setDeleteCredentialSuccessMessage] =
     useState<string | null>(null);
+  const [toggleCredentialError, setToggleCredentialError] = useState<string | null>(null);
+  const [toggleCredentialSuccess, setToggleCredentialSuccess] = useState<string | null>(null);
   const [defaultProviderId, setDefaultProviderId] = useState<string | null>(
     null,
   );
@@ -287,6 +289,24 @@ export function useProvidersController() {
     },
   });
 
+  const toggleCredentialMutation = useMutation({
+    mutationFn: (credential: ProviderCredentialSummary) =>
+      adminApiClient.updateOwnProviderCredential(credential.id, {
+        isActive: !credential.isActive,
+      }),
+    onSuccess: async (updated) => {
+      setToggleCredentialError(null);
+      setToggleCredentialSuccess(updated.isActive
+        ? 'providerCredentialsPanel.credentialEnabled'
+        : 'providerCredentialsPanel.credentialDisabled');
+      await queryClient.invalidateQueries({ queryKey: ['own-provider-credentials'] });
+    },
+    onError: (error) => {
+      setToggleCredentialSuccess(null);
+      setToggleCredentialError(getLocalizedErrorMessage(error));
+    },
+  });
+
   const saveDefaultsMutation = useMutation({
     mutationFn: () =>
       adminApiClient.updateOwnProviderSettings({
@@ -473,6 +493,17 @@ export function useProvidersController() {
       : null,
     currentDefaultImageProviderId:
       providerSettingsQuery.data?.defaultImageProviderId ?? null,
+    currentDefaultVideoModel:
+      providerSettingsQuery.data?.defaultVideoModel ?? null,
+    currentDefaultVideoProviderDisplayName: providerSettingsQuery.data
+      ?.defaultVideoProviderId
+      ? resolveProviderDisplayName(
+          supportedProviders,
+          providerSettingsQuery.data.defaultVideoProviderId,
+        )
+      : null,
+    currentDefaultVideoProviderId:
+      providerSettingsQuery.data?.defaultVideoProviderId ?? null,
     defaultModel,
     defaultModelOptions,
     defaultProviderId,
@@ -506,6 +537,14 @@ export function useProvidersController() {
       void handleConflictAction('replace');
     },
     isDeleteCredentialPending: deleteCredentialMutation.isPending,
+    isToggleCredentialPending: toggleCredentialMutation.isPending,
+    toggleCredentialError,
+    toggleCredentialSuccess,
+    toggleCredential: (credential: ProviderCredentialSummary) => {
+      setToggleCredentialError(null);
+      setToggleCredentialSuccess(null);
+      toggleCredentialMutation.mutate(credential);
+    },
     isCredentialPending: upsertCredentialMutation.isPending,
     isDefaultsPending: saveDefaultsMutation.isPending,
     isModelLoading: modelsQuery.isPending,
