@@ -2,6 +2,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -71,4 +72,8 @@ export class GatewayImageGenerationRequestDto
   @Min(0)
   @Max(100)
   outputCompression?: number;
+
+  @IsOptional()
+  @IsObject()
+  providerOptions?: GatewayImageGenerationRequest['providerOptions'];
 }

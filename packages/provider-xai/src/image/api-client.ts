@@ -6,25 +6,6 @@ export class XAiImageApiClient {
     private readonly requestTimeoutMs: number,
   ) {}
 
-  async listModelIds(context: ProviderExecutionContext): Promise<string[]> {
-    const response = await fetch(`${this.resolveBaseUrl(context)}/models`, {
-      headers: this.resolveHeaders(context),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `xAI model listing failed with status ${response.status}: ${errorText}`,
-      );
-    }
-
-    const payload = (await response.json()) as {
-      data?: Array<{ id: string }>;
-    };
-
-    return (payload.data ?? []).map((model) => model.id);
-  }
-
   postGenerations(
     context: ProviderExecutionContext,
     body: unknown,

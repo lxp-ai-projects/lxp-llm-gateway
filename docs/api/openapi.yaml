@@ -4,6 +4,58 @@ info:
   version: 0.2.0
   description: Gateway inference and server-controlled structured evaluation APIs.
 paths:
+  /api/v1/models:
+    get:
+      summary: List provider models for the active credential context
+      operationId: listGatewayModels
+      security:
+        - integrationClientBearer: []
+        - adminSession: []
+      parameters:
+        - { name: providerId, in: query, schema: { type: string } }
+        - {
+            name: refresh,
+            in: query,
+            schema: { type: string, enum: ['true', 'false'] },
+          }
+        - {
+            name: inputModality,
+            in: query,
+            schema: { type: string, enum: [text, image, audio, video] },
+          }
+        - {
+            name: outputModality,
+            in: query,
+            schema: { type: string, enum: [text, image, audio, video] },
+          }
+        - name: operation
+          in: query
+          schema:
+            $ref: '#/components/schemas/ModelOperation'
+      responses:
+        '200':
+          description: Models visible under the requested credential and tenant policies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [providerId, models]
+                properties:
+                  providerId: { type: string }
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, displayName]
+                      properties:
+                        id: { type: string }
+                        displayName: { type: string }
+                        capabilities: { type: object }
+                        discovery:
+                          $ref: '#/components/schemas/ModelDiscovery'
+        '401': { description: Authentication required }
+        '403': { description: Provider or scope unavailable }
+        '502': { description: Provider discovery unavailable }
   /api/v1/health:
     get:
       summary: Service health
@@ -180,6 +232,41 @@ components:
       in: cookie
       name: lxp_access_token
   schemas:
+    ModelOperation:
+      type: string
+      enum:
+        [
+          chat,
+          image-generation,
+          image-edit,
+          video-generation,
+          video-edit,
+          video-extension,
+        ]
+    ModelDiscovery:
+      type: object
+      required: [source, refreshedAt, stale, availability]
+      properties:
+        source: { type: string }
+        refreshedAt: { type: string, format: date-time }
+        stale: { type: boolean }
+        availability: { type: string, enum: [catalog-visible, unknown] }
+        version: { type: string }
+        description: { type: string }
+        aliases: { type: array, items: { type: string } }
+        apiMethods: { type: array, items: { type: string } }
+        inputModalities: { type: array, items: { type: string } }
+        outputModalities: { type: array, items: { type: string } }
+        inputTokenLimit: { type: integer }
+        outputTokenLimit: { type: integer }
+        supportedOperations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelOperation'
+        executableOperations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelOperation'
     EvaluationRequest:
       type: object
       additionalProperties: false

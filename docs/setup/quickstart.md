@@ -44,6 +44,8 @@ What this does:
 - sequences the gateway migration after the admin migration so the shared
   database bootstraps predictably
 
+For an organization-managed provider key, open Tenant Control → Provider Configurations → **Manage provider**, save a tenant credential, and select **Tenant BYOK**. On the Providers page, **Gateway model visibility** tests the authenticated Gateway route and its effective model access.
+
 To stop the stack:
 
 ```bash

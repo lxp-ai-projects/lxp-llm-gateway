@@ -31,42 +31,18 @@ export function getXAiImageModelDescriptor(modelId: string) {
   return XAI_IMAGE_MODEL_MAP.get(modelId);
 }
 
-export function resolveXAiModelDisplayName(modelId: string): string {
-  return XAI_IMAGE_MODEL_MAP.get(modelId)?.displayName ?? modelId;
-}
-
-export function resolveXAiModelCapabilities(modelId: string) {
-  return (
-    XAI_IMAGE_MODEL_MAP.get(modelId)?.capabilities ?? {
-      supportsStreaming: true,
-    }
-  );
-}
-
 export function getXAiImageDefaultModelId() {
   return XAI_IMAGE_MODEL_DESCRIPTORS[0]?.id ?? null;
-}
-
-export function buildXAiModelCatalog(listedModelIds: string[]): ProviderModel[] {
-  const listedModels = listedModelIds.map((modelId) => ({
-    id: modelId,
-    displayName: resolveXAiModelDisplayName(modelId),
-    capabilities: resolveXAiModelCapabilities(modelId),
-  }));
-  const knownImageModels = XAI_IMAGE_MODEL_DESCRIPTORS.filter(
-    (descriptor) => !listedModels.some((model) => model.id === descriptor.id),
-  );
-
-  return [...listedModels, ...knownImageModels];
 }
 
 export function buildXAiImageCatalog(
   models: ProviderModel[],
 ): CanonicalImageProviderCatalog {
+  const visible = models.filter(isImageCapableModel).map(toProviderModelDescriptor);
   return {
     providerId: 'xai',
-    defaultModelId: getXAiImageDefaultModelId(),
-    models: models.filter(isImageCapableModel).map(toProviderModelDescriptor),
+    defaultModelId: visible.find((model) => model.id === getXAiImageDefaultModelId())?.id ?? visible[0]?.id ?? null,
+    models: visible,
   };
 }
 

@@ -585,6 +585,43 @@ test('VideoGenerationPage submits an image-to-video job using a selected uploade
   expect(screen.getByText(/"upstreamStatus": "completed"/)).toBeInTheDocument();
 });
 
+test('VideoGenerationPage omits the aspect ratio when the model inherits it from one image', async () => {
+  const user = userEvent.setup();
+  getVideoCatalogMock.mockResolvedValueOnce({
+    providers: [{
+      providerId: 'xai',
+      displayName: 'xAI',
+      defaultModelId: 'grok-imagine-video-1.5-lite',
+      models: [{
+        id: 'grok-imagine-video-1.5-lite',
+        displayName: 'Grok Imagine Video 1.5 Lite',
+        capabilities: {
+          supportsVideoReferenceImages: true,
+          singleImageInheritsAspectRatio: true,
+          maxReferenceImagesPerRequest: 1,
+          supportedVideoAspectRatios: [{ value: '16:9', label: '16:9' }],
+          videoDefaults: { aspectRatio: '16:9' },
+        },
+      }],
+    }],
+  } as never);
+  renderWithProviders(<VideoGenerationPage />);
+  await screen.findByTestId('video-aspect-ratio-select');
+  fireEvent.change(screen.getByTestId('video-reference-url-input'), {
+    target: { value: 'https://example.com/source.png' },
+  });
+  await user.click(screen.getByTestId('video-add-reference-url'));
+  expect(screen.queryByTestId('video-aspect-ratio-select')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Animate the sketch' } });
+  await user.click(screen.getByTestId('video-submit'));
+  await waitFor(() => expect(generateVideoMock).toHaveBeenCalledWith(expect.objectContaining({
+    providerId: 'xai',
+    model: 'grok-imagine-video-1.5-lite',
+    aspectRatio: undefined,
+    referenceImages: [{ type: 'image_url', url: 'https://example.com/source.png' }],
+  })));
+});
+
 test('VideoGenerationPage lets a removed shared asset reference be selected again', async () => {
   const user = userEvent.setup();
   renderWithProviders(<VideoGenerationPage />);

@@ -16,6 +16,10 @@ The repository must provide:
 
 ## Delivery Philosophy
 
+The current xAI and Google adapters support credential-scoped discovery and
+native media workflows. See [the multimodal API guide](api/multimodal-providers.md)
+for implemented capabilities and limits.
+
 The initial implementation must be intentionally minimal.
 
 It should:
@@ -61,6 +65,7 @@ Phase 1 includes:
 - an initial OpenAPI placeholder
 - basic CI-ready scripts for lint, build, and test
 - incremental UI hardening and refactor work that preserves behavior while improving maintainability, testability, and mobile operability
+- provider administration for chat, image, and video defaults; user credential enablement; tenant-managed encrypted provider keys; and an authenticated Gateway model-visibility diagnostic
 
 Phase 1 does not include:
 

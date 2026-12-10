@@ -324,7 +324,7 @@ export class AdminProviderCredentialService {
       credential.label = nextLabel;
     }
 
-    if (dto.apiToken?.trim() || dto.baseUrl?.trim()) {
+    if (dto.apiToken?.trim() || dto.baseUrl?.trim() || dto.googleCloudStoragePrefixes !== undefined) {
       const providerAccess = this.createProviderAccess(
         dto,
         provider.providerId,
@@ -447,7 +447,7 @@ export class AdminProviderCredentialService {
     }
 
     credential.label = dto.label?.trim() ?? credential.label;
-    if (dto.apiToken?.trim() || dto.baseUrl?.trim()) {
+    if (dto.apiToken?.trim() || dto.baseUrl?.trim() || dto.googleCloudStoragePrefixes !== undefined) {
       const providerAccess = this.createProviderAccess(
         dto,
         provider.providerId,
@@ -639,6 +639,12 @@ export class AdminProviderCredentialService {
 
     if ('baseUrl' in dto && dto.baseUrl?.trim()) {
       providerAccess.baseUrl = dto.baseUrl.trim();
+    }
+    if ('googleCloudStoragePrefixes' in dto && dto.googleCloudStoragePrefixes !== undefined) {
+      if (providerId !== 'google') {
+        throw new BadRequestException('Cloud Storage prefixes are only supported for Google credentials.');
+      }
+      providerAccess.googleCloudStoragePrefixes = dto.googleCloudStoragePrefixes;
     }
 
     if (!providerAccess.apiKey && !providerAccess.baseUrl) {

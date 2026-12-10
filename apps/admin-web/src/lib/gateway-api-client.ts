@@ -58,6 +58,16 @@ export const gatewayApiClient = {
     return request(endpoint);
   },
 
+  async getGatewayModels(providerId?: string): Promise<{
+    providerId: string;
+    models: ProviderModelSummary[];
+  }> {
+    const endpoint = providerId
+      ? `${gatewayApiUrl}/api/v1/models?providerId=${encodeURIComponent(providerId)}`
+      : `${gatewayApiUrl}/api/v1/models`;
+    return request(endpoint);
+  },
+
   async chat(payload: {
     providerId?: string;
     model?: string;

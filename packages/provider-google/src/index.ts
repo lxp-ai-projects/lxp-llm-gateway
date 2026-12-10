@@ -12,10 +12,9 @@ import type {
   ProviderModel,
 } from '@lxp/provider-sdk';
 
-import {
-  buildGoogleImageCatalog,
-  buildGoogleModelCatalog,
-} from './image/catalog.js';
+import { ModelDiscoveryCache, ProviderHttpError } from '@lxp/provider-sdk';
+import { resolveGoogleCloudAccess } from './cloud-access.js';
+import { buildGoogleImageCatalog } from './image/catalog.js';
 import { GoogleImageApiClient } from './image/api-client.js';
 import { GoogleImageEditService } from './image/edit-service.js';
 import { GoogleImageGenerationService } from './image/generation-service.js';
@@ -46,6 +45,7 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
   } as const;
 
   private readonly baseUrl: string;
+  private readonly discoveryCache = new ModelDiscoveryCache();
   private readonly nativeBaseUrl: string;
   private readonly requestTimeoutMs: number;
   private readonly imageApiClient: GoogleImageApiClient;
@@ -90,19 +90,20 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
   async listModels(
     context: ProviderExecutionContext,
   ): Promise<ProviderModel[]> {
-    return buildGoogleModelCatalog(
-      await this.imageApiClient.listModelIds(context),
+    return this.discoveryCache.list(context, this.nativeBaseUrl, () =>
+      this.imageApiClient.listModels(context),
     );
   }
 
   async listImageCatalog(context: ProviderExecutionContext) {
-    void context;
-    return buildGoogleImageCatalog(buildGoogleModelCatalog([]));
+    return buildGoogleImageCatalog(await this.listModels(context));
   }
 
   async listVideoCatalog(context: ProviderExecutionContext) {
-    void context;
-    return buildGoogleVideoCatalog();
+    const models = await this.listModels(context);
+    const catalog = buildGoogleVideoCatalog();
+    const visible = catalog.models.filter((model) => models.some((entry) => entry.id === model.id));
+    return { ...catalog, models: visible, defaultModelId: visible[0]?.id ?? null };
   }
 
   async chat(
@@ -201,6 +202,7 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
     request: import('@lxp/contracts').GatewayVideoGenerationRequest,
     context: ProviderExecutionContext,
   ) {
+    this.requireDeveloperApi(context);
     return this.videoGenerationService.submit(request, context);
   }
 
@@ -208,6 +210,7 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
     jobId: string,
     context: ProviderExecutionContext,
   ) {
+    this.requireDeveloperApi(context);
     return this.videoGenerationService.getJob(jobId, context);
   }
 
@@ -215,13 +218,17 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
     jobId: string,
     outputIndex: number,
     context: ProviderExecutionContext,
-  ) => this.videoGenerationService.downloadOutput(jobId, outputIndex, context);
+  ) => {
+    this.requireDeveloperApi(context);
+    return this.videoGenerationService.downloadOutput(jobId, outputIndex, context);
+  };
 
   private dispatchChatRequest(
     request: GatewayChatRequest,
     context: ProviderExecutionContext,
     stream: boolean,
   ): Promise<Response> {
+    this.requireDeveloperApi(context);
     return this.fetchWithTimeout(
       `${this.resolveBaseUrl(context)}/chat/completions`,
       {
@@ -247,6 +254,12 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
       },
       stream ? null : this.requestTimeoutMs,
     );
+  }
+
+  private requireDeveloperApi(context: ProviderExecutionContext) {
+    if (resolveGoogleCloudAccess(context)) {
+      throw new ProviderHttpError('This Google operation requires Gemini Developer API access.', 400);
+    }
   }
 
   private resolveBaseUrl(context: ProviderExecutionContext): string {

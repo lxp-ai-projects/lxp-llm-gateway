@@ -16,8 +16,8 @@ import type {
   GatewayVideoReference,
 } from '@lxp/contracts';
 import { validateVideoRequestAgainstFamily } from '@lxp/model-family-capabilities';
-import type { ProviderAccessConfig } from '@lxp/provider-sdk';
-import { Repository } from 'typeorm';
+import { ProviderHttpError, readBoundedResponse, type ProviderAccessConfig } from '@lxp/provider-sdk';
+import { Repository, type EntityManager } from 'typeorm';
 
 import type { GatewayAuthContext } from '../auth/auth.types';
 import { ImageAssetEntity } from '../persistence/entities/image-asset.entity';
@@ -46,6 +46,8 @@ import { MediaStorageService } from './media-storage.service';
 const VIDEO_HISTORY_PAGE_SIZE = 10;
 const BASE_POLL_DELAY_MS = 2000;
 const MAX_POLL_DELAY_MS = 30000;
+const MAX_VIDEO_POLL_ATTEMPTS = 120;
+const MAX_VIDEO_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 
 @Injectable()
 export class VideoApplicationService {
@@ -100,15 +102,16 @@ export class VideoApplicationService {
       }
 
       try {
-        const providerAccess = await this.providerCredentialService
-          .resolveProviderAccess(authContext, provider.providerId)
-          .catch(() => ({
-            headers: {},
-          }));
+        const { providerAccess, credentialScopeUsed } =
+          await this.providerCredentialService
+            .resolveProviderAccessWithSource(authContext, provider.providerId)
+            .catch(() => ({ providerAccess: { headers: {} }, credentialScopeUsed: undefined }));
         const catalog = await provider.listVideoCatalog({
           requestId: randomUUID(),
           userId: authContext.userId,
+          tenantId: authContext.activeTenantId,
           providerAccess,
+          metadata: { credentialScopeUsed },
         });
 
         const filteredProvider =
@@ -220,9 +223,17 @@ export class VideoApplicationService {
           )
         : undefined;
 
-      internalJob = await this.tenantRlsService.withTenantLockContext(
+      const reservation = await this.tenantRlsService.withTenantLockContext(
         authContext.activeTenantId,
         async (manager) => {
+          const repository = manager.getRepository(MediaGenerationJobEntity);
+          const key = request.idempotencyKey?.trim();
+          if (key) {
+            const existing = await repository.findOne({
+              where: { tenantId: authContext.activeTenantId, userId: user.id, idempotencyKey: key },
+            });
+            if (existing) return { job: existing, created: false };
+          }
           await this.tenantModelAccessRuleService.assertVideoModelAllowed({
             tenantId: authContext.activeTenantId,
             providerId,
@@ -250,7 +261,7 @@ export class VideoApplicationService {
             manager,
           );
 
-          return manager.getRepository(MediaGenerationJobEntity).save({
+          const job = await repository.save({
             tenantId: authContext.activeTenantId,
             userId: user.id,
             requestId,
@@ -278,8 +289,15 @@ export class VideoApplicationService {
             failedAt: null,
             cancelledAt: null,
           } satisfies Partial<MediaGenerationJobEntity>);
+          return { job, created: true };
         },
       );
+      if (!reservation.created) {
+        return this.mapJob(reservation.job, await this.loadAssetsForJob(
+          authContext.activeTenantId, user.id, reservation.job.id,
+        ));
+      }
+      internalJob = reservation.job;
 
       const { providerAccess, credentialScopeUsed } =
         await this.providerCredentialService.resolveProviderAccessWithSource(
@@ -349,10 +367,8 @@ export class VideoApplicationService {
       );
 
       if (providerResponse.status === 'succeeded') {
-        await this.ingestJobOutputs(
-          persistedJob,
-          providerResponse,
-          authContext,
+        await this.tenantRlsService.withTenantContext(persistedJob.tenantId, (manager) =>
+          this.ingestJobOutputs(persistedJob, providerResponse, authContext, providerAccess, manager),
         );
       }
 
@@ -405,13 +421,20 @@ export class VideoApplicationService {
             const repository = manager.getRepository(MediaGenerationJobEntity);
             const job = await repository.findOneByOrFail({ id: failedJobId });
             job.status = 'failed';
-            job.errorMessage =
-              error instanceof Error ? error.message : 'Unknown gateway error.';
+            if (providerSubmissionStarted && !(error instanceof ProviderHttpError && error.upstreamStatus < 500)) {
+              job.providerMetadata = { ...job.providerMetadata, submissionOutcome: 'unknown' };
+            }
+            job.errorMessage = job.providerMetadata?.submissionOutcome === 'unknown'
+              ? 'The provider may have accepted the request. Check its job history before submitting again.'
+              : error instanceof Error ? error.message : 'Unknown gateway error.';
             job.failedAt = new Date();
             job.nextPollAfter = null;
             return repository.save(job);
           },
         );
+        if (error instanceof ProviderHttpError && error.upstreamStatus === 400) {
+          throw new BadRequestException(error.message);
+        }
         if (providerSubmissionStarted) {
           return this.mapJob(failedJob, []);
         }
@@ -747,12 +770,17 @@ export class VideoApplicationService {
         },
       );
 
-      return this.tenantRlsService.withTenantContext(
+      return await this.tenantRlsService.withTenantContext(
         authContext.activeTenantId,
         async (manager) => {
           const repository = manager.getRepository(MediaGenerationJobEntity);
-          const current = await repository.findOneByOrFail({ id: job.id });
-          if (this.isTerminalStatus(current.status)) {
+          const current = await repository.findOne({
+            where: { id: job.id, tenantId: job.tenantId, userId: job.userId },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!current) throw new NotFoundException('Video generation job not found.');
+          if (this.isTerminalStatus(current.status) ||
+            (current.nextPollAfter && current.nextPollAfter.getTime() > Date.now())) {
             return current;
           }
 
@@ -780,7 +808,10 @@ export class VideoApplicationService {
             current.completedAt = current.completedAt ?? new Date();
             current.nextPollAfter = null;
             const savedJob = await repository.save(current);
-            await this.ingestJobOutputs(savedJob, providerJob, authContext);
+            await this.ingestJobOutputs(savedJob, providerJob, authContext, providerAccess, manager);
+            await this.gatewayTelemetryService.recordVideoCompletion(
+              job.tenantId, job.requestId, providerJob, manager,
+            );
             return repository.findOneByOrFail({ id: current.id });
           }
 
@@ -788,6 +819,13 @@ export class VideoApplicationService {
             providerJob.status === 'queued' ||
             providerJob.status === 'running'
           ) {
+            if (current.pollAttempts >= MAX_VIDEO_POLL_ATTEMPTS) {
+              current.status = 'failed';
+              current.failedAt = new Date();
+              current.nextPollAfter = null;
+              current.errorMessage = 'Video job exceeded the polling limit.';
+              return repository.save(current);
+            }
             current.status = providerJob.status;
             current.nextPollAfter = this.computeNextPollAfter(
               current.pollAttempts,
@@ -816,13 +854,28 @@ export class VideoApplicationService {
         authContext.activeTenantId,
         async (manager) => {
           const repository = manager.getRepository(MediaGenerationJobEntity);
-          const current = await repository.findOneByOrFail({ id: job.id });
-          if (this.isTerminalStatus(current.status)) {
+          const current = await repository.findOne({
+            where: { id: job.id, tenantId: job.tenantId, userId: job.userId },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!current) throw new NotFoundException('Video generation job not found.');
+          if (this.isTerminalStatus(current.status) ||
+            (current.nextPollAfter && current.nextPollAfter.getTime() > Date.now())) {
             return current;
           }
 
           current.lastPolledAt = new Date();
           current.pollAttempts += 1;
+          if (error instanceof ProviderHttpError &&
+            (error.upstreamStatus === 429 || error.upstreamStatus >= 500) &&
+            current.pollAttempts < MAX_VIDEO_POLL_ATTEMPTS) {
+            current.nextPollAfter = this.computeNextPollAfter(current.pollAttempts);
+            const retryAfter = error.providerMetadata?.retryAfterMs;
+            if (typeof retryAfter === 'number' && retryAfter <= 300_000) {
+              current.nextPollAfter = new Date(Math.max(current.nextPollAfter.getTime(), Date.now() + retryAfter));
+            }
+            return repository.save(current);
+          }
           current.status = 'failed';
           current.failedAt = current.failedAt ?? new Date();
           current.nextPollAfter = null;
@@ -843,82 +896,73 @@ export class VideoApplicationService {
     job: MediaGenerationJobEntity,
     providerJob: GatewayVideoGenerationJob,
     authContext: GatewayAuthContext,
+    providerAccess: ProviderAccessConfig,
+    manager: EntityManager,
   ): Promise<void> {
     const provider = this.providerRegistry.getProvider(job.providerId);
     if (!provider.downloadVideoOutput || !job.providerJobId) {
       return;
     }
 
-    const { providerAccess } =
-      await this.providerCredentialService.resolveProviderAccessWithSource(
-        authContext,
-        provider.providerId,
-      );
+    const assetRepository = manager.getRepository(MediaAssetEntity);
 
-    await this.tenantRlsService.withTenantContext(
-      job.tenantId,
-      async (manager) => {
-        const assetRepository = manager.getRepository(MediaAssetEntity);
+    for (const [index, output] of providerJob.outputs.entries()) {
+      const existing = await assetRepository.findOne({
+        where: {
+          tenantId: job.tenantId,
+          userId: job.userId,
+          jobId: job.id,
+          outputIndex: index,
+        },
+      });
+      if (existing) {
+        continue;
+      }
 
-        for (const [index, output] of providerJob.outputs.entries()) {
-          const existing = await assetRepository.findOne({
-            where: {
-              tenantId: job.tenantId,
-              userId: job.userId,
-              jobId: job.id,
-              outputIndex: index,
-            },
-          });
-          if (existing) {
-            continue;
-          }
+      const downloadVideoOutput = provider.downloadVideoOutput;
+      if (!downloadVideoOutput) {
+        return;
+      }
 
-          const downloadVideoOutput = provider.downloadVideoOutput;
-          if (!downloadVideoOutput) {
-            return;
-          }
+      const stream = await downloadVideoOutput(job.providerJobId!, index, {
+        requestId: job.requestId,
+        userId: authContext.userId,
+        providerAccess,
+      });
+      const data = await readBoundedResponse(new Response(stream), MAX_VIDEO_DOWNLOAD_BYTES);
+      const assetId = randomUUID();
+      const mimeType = output.mimeType ?? 'video/mp4';
+      const stored = await this.mediaStorageService.writeVideoAsset({
+        tenantId: job.tenantId,
+        assetId,
+        mimeType,
+        data,
+      });
 
-          const stream = await downloadVideoOutput(job.providerJobId!, index, {
-            requestId: job.requestId,
-            userId: authContext.userId,
-            providerAccess,
-          });
-          const data = Buffer.from(await new Response(stream).arrayBuffer());
-          const assetId = randomUUID();
-          const mimeType = output.mimeType ?? 'video/mp4';
-          const stored = await this.mediaStorageService.writeVideoAsset({
-            tenantId: job.tenantId,
-            assetId,
-            mimeType,
-            data,
-          });
-
-          await assetRepository.save({
-            id: assetId,
-            tenantId: job.tenantId,
-            userId: job.userId,
-            jobId: job.id,
-            kind: 'video',
-            sourceType: 'generated',
-            outputIndex: index,
-            label: `Generated video ${index + 1}`,
-            mimeType,
-            storageKey: stored.storageKey,
-            originalUrl: output.contentUrl ?? null,
-            byteSize: stored.byteSize,
-            durationSeconds:
-              typeof output.durationSeconds === 'number'
-                ? output.durationSeconds.toFixed(3)
-                : null,
-            width: output.width ?? null,
-            height: output.height ?? null,
-            sha256: stored.sha256,
-            isSaved: false,
-            providerMetadata: output.providerMetadata ?? null,
-          } as MediaAssetEntity);
-        }
-      },
-    );
+      await assetRepository.save({
+        id: assetId,
+        tenantId: job.tenantId,
+        userId: job.userId,
+        jobId: job.id,
+        kind: 'video',
+        sourceType: 'generated',
+        outputIndex: index,
+        label: `Generated video ${index + 1}`,
+        mimeType,
+        storageKey: stored.storageKey,
+        originalUrl: output.contentUrl ?? null,
+        byteSize: stored.byteSize,
+        durationSeconds:
+          typeof output.durationSeconds === 'number'
+            ? output.durationSeconds.toFixed(3)
+            : null,
+        width: output.width ?? null,
+        height: output.height ?? null,
+        sha256: stored.sha256,
+        isSaved: false,
+        providerMetadata: output.providerMetadata ?? null,
+      } as MediaAssetEntity);
+    }
   }
 
   private async loadAssetsForJob(
@@ -1054,6 +1098,7 @@ export class VideoApplicationService {
       const catalog = await provider.listVideoCatalog({
         requestId: randomUUID(),
         userId: authContext.userId,
+        tenantId: authContext.activeTenantId,
         providerAccess,
       });
 
@@ -1065,7 +1110,7 @@ export class VideoApplicationService {
 
   private computeNextPollAfter(pollAttempts: number): Date {
     const delayMs = Math.min(
-      BASE_POLL_DELAY_MS * 2 ** Math.max(0, pollAttempts),
+      BASE_POLL_DELAY_MS * 2 ** Math.max(0, pollAttempts) + Math.random() * 250,
       MAX_POLL_DELAY_MS,
     );
     return new Date(Date.now() + delayMs);
@@ -1097,7 +1142,9 @@ export class VideoApplicationService {
       cancelledAt: job.cancelledAt?.toISOString(),
       durationMs: this.computeJobDurationMs(job),
       error: job.errorMessage ?? undefined,
-      request: this.mapStoredRequestPayload(job.requestPayload),
+      request: job.providerMetadata?.submissionOutcome === 'unknown'
+        ? undefined
+        : this.mapStoredRequestPayload(job.requestPayload),
       outputs: assets
         .sort((left, right) => left.outputIndex - right.outputIndex)
         .map((asset) => this.mapAssetOutput(asset)),

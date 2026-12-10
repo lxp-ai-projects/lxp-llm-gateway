@@ -14,6 +14,7 @@ The platform separates the data plane from the control plane.
 
 - `admin-web` talks to `admin-api`
 - `admin-web` uses `admin-api` as the same-origin control-plane facade for protected admin operations such as provider credentials, provider settings, model discovery, and image/video catalog access
+- The Providers page also calls the authenticated `gateway-api` `/api/v1/models` route for an explicit diagnostic of effective user-visible model access; regular catalog editing flows continue to use the control-plane facade
 - `admin-api` and `gateway-api` use the same reviewed chat reasoning resolver for their model catalogs; Chat Lab receives its effective route capabilities from `admin-api`
 - clients or trusted internal callers talk to `gateway-api`
 - trusted internal callers such as `Open WebUI` can use a thin OpenAI-compatible facade exposed by `gateway-api`
@@ -21,6 +22,10 @@ The platform separates the data plane from the control plane.
 - `provider-nanogpt`, `provider-openrouter`, `provider-ollama`, `provider-groq`, `provider-google`, `provider-xai`, `provider-openai`, `provider-anthropic`, `provider-mistral`, `provider-deepseek`, `provider-moonshot`, `provider-augure`, and `provider-zai` are concrete provider implementations behind the same seam
 
 The seam is evolving from a chat-only adapter into a capability-oriented provider surface.
+
+[ADR-018](decisions/ADR-018-credential-scoped-model-discovery.md) defines
+credential-scoped xAI and Google model discovery. The adapters use discovered
+identities and project documented execution constraints over their metadata.
 
 For local onboarding, the platform may also be started through an additive Docker Compose quickstart that brings up Postgres, Redis, migrations, `admin-api`, `gateway-api`, and `admin-web` together.
 
@@ -68,6 +73,7 @@ It must not import provider-specific implementation details directly.
 `admin-web` is the operator-facing SPA for both administrator and end-user control-plane workflows.
 
 Protected browser control-plane calls should stay on the admin origin through `admin-api`, not go directly to the public `gateway-api` origin.
+The read-only Gateway model visibility diagnostic is an intentional exception because its result must include Gateway authentication, tenant provider enablement, credential resolution, and model-access filtering.
 
 ### Shared Packages
 

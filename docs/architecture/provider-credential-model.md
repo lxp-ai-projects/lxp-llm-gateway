@@ -146,7 +146,25 @@ The current runtime supports both Ollama access modes:
 
 ## Resolution Rules
 
-The first implementation should keep resolution explicit.
+The current user-request resolution is controlled per tenant and provider. The three credential levels are:
+
+- **Platform**: provider access from deployment environment variables such as `OPENAI_API_KEY` or `AUGURE_API_KEY`. An operator configures these outside the UI.
+- **Tenant**: an encrypted `scope=tenant` credential owned by one tenant. Tenant Control can create, replace, disable, or delete it.
+- **User BYOK**: an encrypted `scope=user` credential owned by one user. The Providers page can create, replace, disable, or delete it.
+
+The policy is evaluated between the available levels; there is no universal fixed priority:
+
+```text
+Platform credential (deployment environment)
+        ↓ available to the tenant provider policy
+Tenant provider policy (credentialMode and fallback fields)
+        ↓ selects among eligible scopes
+Tenant credential / User BYOK
+```
+
+`platform_default` uses platform access only. `tenant_byok` uses an active tenant credential when `allowTenantFallback` is enabled, with optional platform fallback. This is the organization-managed API-key case: users need no personal key. `user_byok` prefers user access, then allowed tenant and platform fallbacks. `hybrid` orders user and tenant access using `preferUserCredentials` and `allowTenantFallback`, then uses platform access only when `allowPlatformFallback` is enabled. In hybrid tenant-first mode, user access is considered after tenant access. Inactive credentials are ineligible. Service-only callers use an active tenant credential and never borrow a user's key.
+
+The Providers page's **Gateway model visibility** diagnostic calls the authenticated Gateway `GET /api/v1/models` route directly. Without `providerId`, it tests actual default-provider resolution; with `providerId`, it tests that provider. Results include only models visible under gateway authentication, provider enablement, effective credential resolution, and tenant model-access filtering. It is not a raw upstream catalog.
 
 Current rule order:
 
@@ -159,8 +177,7 @@ Current rule order:
 
 Provider API-key environment variables are not the credential source for
 service-only Structured Evaluation. Legitimate endpoint, timeout, and transport
-configuration remains runtime configuration. First-class platform ownership is
-deferred and must use the credential-storage abstraction when designed.
+configuration remains runtime configuration.
 
 ## Security Rules
 

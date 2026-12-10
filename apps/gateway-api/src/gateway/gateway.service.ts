@@ -95,8 +95,8 @@ export class GatewayService {
     }
 
     try {
-      const providerAccess =
-        await this.providerCredentialService.resolveProviderAccess(
+      const { providerAccess, credentialScopeUsed } =
+        await this.providerCredentialService.resolveProviderAccessWithSource(
           authContext,
           provider.providerId,
         );
@@ -104,7 +104,9 @@ export class GatewayService {
       const listedModels = await provider.listModels({
         requestId,
         userId: authContext.userId,
+        tenantId: authContext.activeTenantId,
         providerAccess,
+        metadata: { refreshDiscovery: query.refresh === 'true', credentialScopeUsed },
       });
       const models = this.projectReasoningCapabilities(
         provider.providerId,
@@ -119,7 +121,10 @@ export class GatewayService {
 
       return {
         providerId: provider.providerId,
-        models: filteredModels,
+        models: filteredModels.filter((model) =>
+          (!query.inputModality || model.discovery?.inputModalities?.includes(query.inputModality)) &&
+          (!query.outputModality || model.discovery?.outputModalities?.includes(query.outputModality)) &&
+          (!query.operation || model.discovery?.supportedOperations?.includes(query.operation))),
       };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -253,7 +258,9 @@ export class GatewayService {
             await provider.listModels({
               requestId,
               userId: this.providerPrincipalId(authContext),
+              tenantId: authContext.activeTenantId,
               providerAccess,
+              metadata: { credentialScopeUsed },
               signal,
             }),
           );
@@ -536,7 +543,9 @@ export class GatewayService {
             await provider.listModels({
               requestId,
               userId: this.providerPrincipalId(authContext),
+              tenantId: authContext.activeTenantId,
               providerAccess,
+              metadata: { credentialScopeUsed },
             }),
           );
           effectiveCapability = models.find((entry) => entry.id === model)

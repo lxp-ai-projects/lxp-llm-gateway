@@ -13,16 +13,13 @@ import type {
   ProviderExecutionContext,
   ProviderModel,
 } from '@lxp/provider-sdk';
-import { buildXAiImageCatalog, buildXAiModelCatalog } from './image/catalog.js';
+import { ModelDiscoveryCache } from '@lxp/provider-sdk';
+import { discoverXAiModels } from './discovery.js';
+import { buildXAiImageCatalog } from './image/catalog.js';
 import { XAiImageApiClient } from './image/api-client.js';
 import { XAiImageEditService } from './image/edit-service.js';
 import { XAiImageGenerationService } from './image/generation-service.js';
-import {
-  buildXAiVideoCatalog,
-  getXAiVideoModelDescriptor,
-  resolveXAiVideoModelCapabilities,
-  resolveXAiVideoModelDisplayName,
-} from './video/catalog.js';
+import { buildXAiVideoCatalog } from './video/catalog.js';
 import { XAiVideoApiClient } from './video/api-client.js';
 import { XAiVideoGenerationService } from './video/generation-service.js';
 
@@ -36,6 +33,7 @@ export class XaiProviderAdapter implements LlmProviderAdapter {
   } as const;
 
   private readonly baseUrl: string;
+  private readonly discoveryCache = new ModelDiscoveryCache();
   private readonly requestTimeoutMs: number;
   private readonly imageApiClient: XAiImageApiClient;
   private readonly videoApiClient: XAiVideoApiClient;
@@ -79,39 +77,18 @@ export class XaiProviderAdapter implements LlmProviderAdapter {
   async listModels(
     context: ProviderExecutionContext,
   ): Promise<ProviderModel[]> {
-    const listedModelIds = await this.imageApiClient.listModelIds(context);
-    const imageModels = buildXAiModelCatalog(
-      listedModelIds.filter((modelId) => !getXAiVideoModelDescriptor(modelId)),
+    const baseUrl = this.resolveBaseUrl(context);
+    return this.discoveryCache.list(context, baseUrl, () =>
+      discoverXAiModels(baseUrl, this.resolveHeaders(context)),
     );
-    const knownModelIds = new Set(imageModels.map((model) => model.id));
-    const listedVideoModels = listedModelIds
-      .filter((modelId) => getXAiVideoModelDescriptor(modelId))
-      .map((modelId) => ({
-        id: modelId,
-        displayName: resolveXAiVideoModelDisplayName(modelId),
-        capabilities: resolveXAiVideoModelCapabilities(modelId),
-      }))
-      .filter((model) => !knownModelIds.has(model.id));
-
-    return [...imageModels, ...listedVideoModels];
   }
 
   async listImageCatalog(context: ProviderExecutionContext) {
-    void context;
-    return buildXAiImageCatalog(buildXAiModelCatalog([]));
+    return buildXAiImageCatalog(await this.listModels(context));
   }
 
   async listVideoCatalog(context: ProviderExecutionContext) {
-    const listedModelIds = await this.videoApiClient.listModelIds(context);
-    const models = listedModelIds
-      .filter((modelId) => getXAiVideoModelDescriptor(modelId))
-      .map((modelId) => ({
-        id: modelId,
-        displayName: resolveXAiVideoModelDisplayName(modelId),
-        capabilities: resolveXAiVideoModelCapabilities(modelId),
-      }));
-
-    return buildXAiVideoCatalog(models);
+    return buildXAiVideoCatalog(await this.listModels(context));
   }
 
   async chat(

@@ -147,6 +147,8 @@ export function useVideoLab() {
     capabilities?.supportsVideoReferenceImages !== false;
   const supportsAudioGeneration =
     capabilities?.supportsVideoAudioGeneration === true;
+  const sourceAspectRatio =
+    capabilities?.singleImageInheritsAspectRatio === true && references.length === 1;
   const currentMode = normalizeVideoGenerationMode({
     referenceImages: references.map<GatewayVideoReference>((reference) =>
       reference.kind === 'asset'
@@ -166,7 +168,7 @@ export function useVideoLab() {
       model: modelId || undefined,
       prompt,
       durationSeconds: parseNumericValue(durationSeconds),
-      aspectRatio: aspectRatio || undefined,
+      aspectRatio: sourceAspectRatio ? undefined : aspectRatio || undefined,
       resolution: resolution || undefined,
       size: size || undefined,
       generateAudio: supportsAudioGeneration ? generateAudio : undefined,
@@ -214,7 +216,7 @@ export function useVideoLab() {
       model: modelId,
       prompt: prompt.trim(),
       durationSeconds: parseNumericValue(durationSeconds),
-      aspectRatio: aspectRatio || undefined,
+      aspectRatio: sourceAspectRatio ? undefined : aspectRatio || undefined,
       resolution: resolution || undefined,
       size: size || undefined,
       generateAudio: supportsAudioGeneration ? generateAudio : undefined,

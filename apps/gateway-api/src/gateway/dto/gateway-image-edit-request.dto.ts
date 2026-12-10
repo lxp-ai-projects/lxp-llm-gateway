@@ -5,6 +5,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -13,6 +14,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { IMAGE_PROVIDER_IDS, type ImageProviderId } from '@lxp/domain';
+import type { GatewayImageEditRequest } from '@lxp/contracts';
 
 import { GatewayImageReferenceDto } from './gateway-image-reference.dto';
 
@@ -85,4 +87,8 @@ export class GatewayImageEditRequestDto {
   @IsString()
   @MinLength(1)
   inputFidelity?: string;
+
+  @IsOptional()
+  @IsObject()
+  providerOptions?: GatewayImageEditRequest['providerOptions'];
 }

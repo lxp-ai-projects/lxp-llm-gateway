@@ -216,6 +216,7 @@ export type VideoModelSummary = {
     supportedVideoDurations?: VideoDurationOption[];
     supportedVideoFrameTypes?: Array<'first_frame' | 'last_frame'>;
     supportsVideoReferenceImages?: boolean;
+    singleImageInheritsAspectRatio?: boolean;
     supportsVideoAudioGeneration?: boolean;
     allowedVideoProviderParameters?: string[];
     maxGeneratedVideosPerRequest?: number;
@@ -282,6 +283,7 @@ export type ImageAspectRatioOption = {
 export type ImageResolutionOption = {
   value: string;
   label: string;
+  requiresExternalStorage?: boolean;
 };
 
 export type ImageOutputFormatOption = {

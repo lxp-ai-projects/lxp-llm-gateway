@@ -25,10 +25,17 @@ type ProviderCredentialsPanelProps = {
   currentDefaultImageModel: string | null;
   currentDefaultImageProviderDisplayName: string | null;
   currentDefaultImageProviderId: string | null;
+  currentDefaultVideoModel: string | null;
+  currentDefaultVideoProviderDisplayName: string | null;
+  currentDefaultVideoProviderId: string | null;
   credentialDeleteTarget: ProviderCredentialSummary | null;
   deleteCredentialError: string | null;
   deleteCredentialSuccessMessage: string | null;
   isDeleteCredentialPending: boolean;
+  isToggleCredentialPending: boolean;
+  toggleCredentialError: string | null;
+  toggleCredentialSuccess: string | null;
+  onToggleCredential: (credential: ProviderCredentialSummary) => void;
   onCancelDeleteCredential: () => void;
   onConfirmDeleteCredential: (credential: ProviderCredentialSummary) => void;
   onDeleteCredential: () => void;
@@ -47,27 +54,39 @@ export function ProviderCredentialsPanel({
   currentDefaultImageModel,
   currentDefaultImageProviderDisplayName,
   currentDefaultImageProviderId,
+  currentDefaultVideoModel,
+  currentDefaultVideoProviderDisplayName,
+  currentDefaultVideoProviderId,
   credentialDeleteTarget,
   deleteCredentialError,
   deleteCredentialSuccessMessage,
   isDeleteCredentialPending,
+  isToggleCredentialPending,
+  toggleCredentialError,
+  toggleCredentialSuccess,
+  onToggleCredential,
   onCancelDeleteCredential,
   onConfirmDeleteCredential,
   onDeleteCredential,
   onEditCredential,
 }: ProviderCredentialsPanelProps) {
   const { t } = useTranslation('providers');
-  function renderCredentialActions(credential: {
-    id: string;
-    providerId: string;
-    label: string;
-  }) {
-    const disableActions = isDeleteCredentialPending;
-    const matchingCredential =
-      credentials.find((entry) => entry.id === credential.id) ?? null;
+  function renderCredentialActions(credential: ProviderCredentialSummary) {
+    const disableActions = isDeleteCredentialPending || isToggleCredentialPending;
 
     return (
       <Group gap="xs">
+        <Button
+          data-testid={`providers-toggle-credential-${credential.id}`}
+          disabled={disableActions}
+          onClick={() => onToggleCredential(credential)}
+          size="xs"
+          variant="subtle"
+        >
+          {credential.isActive
+            ? t('providerCredentialsPanel.disableCredential')
+            : t('providerCredentialsPanel.enableCredential')}
+        </Button>
         <Button
           data-testid={`providers-edit-credential-${credential.id}`}
           disabled={disableActions}
@@ -81,12 +100,10 @@ export function ProviderCredentialsPanel({
         <Button
           color="red"
           data-testid={`providers-delete-credential-${credential.id}`}
-          disabled={disableActions || matchingCredential === null}
+          disabled={disableActions}
           leftSection={<IconTrash size={14} />}
           onClick={() => {
-            if (matchingCredential) {
-              onConfirmDeleteCredential(matchingCredential);
-            }
+            onConfirmDeleteCredential(credential);
           }}
           size="xs"
           variant="subtle"
@@ -107,6 +124,14 @@ export function ProviderCredentialsPanel({
             title={t('providerCredentialsPanel.credentialDeleted')}
           >
             {t(deleteCredentialSuccessMessage)}
+          </Alert>
+        ) : null}
+        {toggleCredentialSuccess ? (
+          <Alert color="teal">{t(toggleCredentialSuccess)}</Alert>
+        ) : null}
+        {toggleCredentialError ? (
+          <Alert color="red" title={t('providerCredentialsPanel.updateFailed')}>
+            {toggleCredentialError}
           </Alert>
         ) : null}
         <div className="provider-credentials-mobile">
@@ -175,23 +200,25 @@ export function ProviderCredentialsPanel({
                       </div>
                     </SimpleGrid>
                     {currentDefaultProviderId === credential.providerId ||
-                    currentDefaultImageProviderId === credential.providerId ? (
+                    currentDefaultImageProviderId === credential.providerId ||
+                    currentDefaultVideoProviderId === credential.providerId ? (
                       <Alert
                         color="teal"
                         variant="light"
                         title={t('providerCredentialsPanel.gatewayDefault')}
                       >
-                        {currentDefaultProviderId === credential.providerId
-                          ? t('providerCredentialsPanel.usedByChatDefaults')
-                          : null}
-                        {currentDefaultProviderId === credential.providerId &&
-                        currentDefaultImageProviderId === credential.providerId
-                          ? ' '
-                          : null}
-                        {currentDefaultImageProviderId === credential.providerId
-                          ? t('providerCredentialsPanel.usedByImageDefaults')
-                          : null}
+                        {[
+                          currentDefaultProviderId === credential.providerId
+                            ? t('providerCredentialsPanel.usedByChatDefaults') : null,
+                          currentDefaultImageProviderId === credential.providerId
+                            ? t('providerCredentialsPanel.usedByImageDefaults') : null,
+                          currentDefaultVideoProviderId === credential.providerId
+                            ? t('providerCredentialsPanel.usedByVideoDefaults') : null,
+                        ].filter(Boolean).join(' ')}
                       </Alert>
+                    ) : null}
+                    {credential.isActive && [currentDefaultProviderId, currentDefaultImageProviderId, currentDefaultVideoProviderId].includes(credential.providerId) ? (
+                      <Text size="xs" c="orange">{t('providerCredentialsPanel.disableDefaultWarning')}</Text>
                     ) : null}
                     <Group justify="flex-start">
                       {renderCredentialActions(credential)}
@@ -235,6 +262,11 @@ export function ProviderCredentialsPanel({
                         {t('providerCredentialsPanel.imageDefaultProvider')}
                       </Text>
                     ) : null}
+                    {currentDefaultVideoProviderId === credential.providerId ? (
+                      <Text c="dimmed" size="xs">
+                        {t('providerCredentialsPanel.videoDefaultProvider')}
+                      </Text>
+                    ) : null}
                   </Stack>
                 </Table.Td>
                 <Table.Td>{credential.label}</Table.Td>
@@ -247,7 +279,14 @@ export function ProviderCredentialsPanel({
                     ? t('providerCredentialsPanel.active')
                     : t('providerCredentialsPanel.disabled')}
                 </Table.Td>
-                <Table.Td>{renderCredentialActions(credential)}</Table.Td>
+                <Table.Td>
+                  <Stack gap="xs">
+                    {renderCredentialActions(credential)}
+                    {credential.isActive && [currentDefaultProviderId, currentDefaultImageProviderId, currentDefaultVideoProviderId].includes(credential.providerId) ? (
+                      <Text size="xs" c="orange">{t('providerCredentialsPanel.disableDefaultWarning')}</Text>
+                    ) : null}
+                  </Stack>
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
@@ -259,7 +298,7 @@ export function ProviderCredentialsPanel({
           </Text>
         ) : null}
 
-        {currentDefaultProviderId || currentDefaultImageProviderId ? (
+        {currentDefaultProviderId || currentDefaultImageProviderId || currentDefaultVideoProviderId ? (
           <Alert
             color="teal"
             title={t('providerCredentialsPanel.currentGatewayDefaults')}
@@ -286,6 +325,14 @@ export function ProviderCredentialsPanel({
               value:
                 currentDefaultImageModel ??
                 t('providerCredentialsPanel.noneConfigured'),
+            })}
+            <br />
+            {t('providerCredentialsPanel.videoProviderValue', {
+              value: currentDefaultVideoProviderDisplayName ?? t('providerCredentialsPanel.noneConfigured'),
+            })}
+            <br />
+            {t('providerCredentialsPanel.videoModelValue', {
+              value: currentDefaultVideoModel ?? t('providerCredentialsPanel.noneConfigured'),
             })}
           </Alert>
         ) : null}
