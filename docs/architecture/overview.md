@@ -23,6 +23,10 @@ The platform separates the data plane from the control plane.
 
 The seam is evolving from a chat-only adapter into a capability-oriented provider surface.
 
+[ADR-018](decisions/ADR-018-credential-scoped-model-discovery.md) defines
+credential-scoped xAI and Google model discovery. The adapters use discovered
+identities and project documented execution constraints over their metadata.
+
 For local onboarding, the platform may also be started through an additive Docker Compose quickstart that brings up Postgres, Redis, migrations, `admin-api`, `gateway-api`, and `admin-web` together.
 
 That quickstart is an operator entrypoint only.

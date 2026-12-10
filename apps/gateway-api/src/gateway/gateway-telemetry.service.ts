@@ -359,16 +359,18 @@ export class GatewayTelemetryService {
             credentialScopeUsed: params.credentialScopeUsed,
             status: 'success',
             errorCode: null,
-            promptTokens: null,
-            completionTokens: null,
-            totalTokens: null,
-            reasoningTokens: null,
+            promptTokens: params.response.usage?.promptTokens ?? null,
+            completionTokens: params.response.usage?.completionTokens ?? null,
+            totalTokens: params.response.usage?.totalTokens ?? null,
+            reasoningTokens: params.response.usage?.reasoningTokens ?? null,
             imageCount: params.response.images.length,
             costEstimateUsd: this.extractCostEstimateUsd(
               params.response.providerMetadata,
             ),
             latencyMs: params.latencyMs,
-            metadata: params.response.providerMetadata ?? null,
+            metadata: params.response.usage?.resolution
+              ? { ...params.response.providerMetadata, resolution: params.response.usage.resolution }
+              : params.response.providerMetadata ?? null,
           },
           manager,
         );
@@ -515,6 +517,31 @@ export class GatewayTelemetryService {
         );
       },
     );
+  }
+
+  async recordVideoCompletion(
+    tenantId: string,
+    requestId: string,
+    job: GatewayVideoGenerationJob,
+    manager: EntityManager,
+  ): Promise<void> {
+    const repository = manager.getRepository(UsageEventEntity);
+    const existing = await repository.findOne({ where: { tenantId, requestId } });
+    if (!existing) return;
+
+    const durations = job.outputs.map((output) => output.durationSeconds);
+    const generatedDurationSeconds = durations.length > 0 &&
+      durations.every((duration): duration is number => duration !== undefined && Number.isFinite(duration))
+      ? durations.reduce((total, duration) => total + duration, 0)
+      : undefined;
+    await repository.update({ tenantId, requestId }, {
+      metadata: {
+        ...existing.metadata,
+        providerModel: job.model,
+        outputCount: job.outputs.length,
+        generatedDurationSeconds,
+      },
+    });
   }
 
   async recordVideoFailure(params: {

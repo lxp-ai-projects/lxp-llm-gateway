@@ -104,7 +104,9 @@ export class GatewayService {
       const listedModels = await provider.listModels({
         requestId,
         userId: authContext.userId,
+        tenantId: authContext.activeTenantId,
         providerAccess,
+        metadata: { refreshDiscovery: query.refresh === 'true' },
       });
       const models = this.projectReasoningCapabilities(
         provider.providerId,
@@ -119,7 +121,10 @@ export class GatewayService {
 
       return {
         providerId: provider.providerId,
-        models: filteredModels,
+        models: filteredModels.filter((model) =>
+          (!query.inputModality || model.discovery?.inputModalities?.includes(query.inputModality)) &&
+          (!query.outputModality || model.discovery?.outputModalities?.includes(query.outputModality)) &&
+          (!query.operation || model.discovery?.supportedOperations?.includes(query.operation))),
       };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -253,6 +258,7 @@ export class GatewayService {
             await provider.listModels({
               requestId,
               userId: this.providerPrincipalId(authContext),
+              tenantId: authContext.activeTenantId,
               providerAccess,
               signal,
             }),
@@ -536,6 +542,7 @@ export class GatewayService {
             await provider.listModels({
               requestId,
               userId: this.providerPrincipalId(authContext),
+              tenantId: authContext.activeTenantId,
               providerAccess,
             }),
           );

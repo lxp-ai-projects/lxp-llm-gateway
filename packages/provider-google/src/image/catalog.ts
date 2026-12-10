@@ -3,6 +3,7 @@ import type {
   CanonicalImageProviderCatalog,
   ImageModelDescriptor,
 } from '@lxp/provider-sdk';
+import { NANO_BANANA_3 } from '../cloud-access.js';
 
 export const GOOGLE_IMAGE_MODEL_DESCRIPTORS = [
   {
@@ -44,6 +45,24 @@ const GOOGLE_IMAGE_MODEL_MAP = new Map<string, ImageModelDescriptor>(
   GOOGLE_IMAGE_MODEL_DESCRIPTORS.map((descriptor) => [descriptor.id, descriptor]),
 );
 
+const nanoBanana3Capabilities = buildGoogleImageCapabilities(
+  ['1K', '2K', '4K', '8K'].map((value) => ({ value, label: value })),
+  14,
+);
+GOOGLE_IMAGE_MODEL_MAP.set(NANO_BANANA_3, {
+  id: NANO_BANANA_3,
+  displayName: 'Gemini Nano Banana 3',
+  lifecycleStatus: 'active',
+  capabilities: {
+    ...nanoBanana3Capabilities,
+    supportedImageAspectRatios: [
+      ...nanoBanana3Capabilities.supportedImageAspectRatios,
+      ...['1:4', '4:1', '1:8', '8:1'].map((value) => ({ value, label: value })),
+    ],
+    supportedImageResponseFormats: ['b64_json', 'url'],
+  },
+});
+
 export function isGoogleImageModel(modelId: string): boolean {
   return GOOGLE_IMAGE_MODEL_MAP.has(modelId);
 }
@@ -52,42 +71,18 @@ export function getGoogleImageModelDescriptor(modelId: string) {
   return GOOGLE_IMAGE_MODEL_MAP.get(modelId);
 }
 
-export function resolveGoogleModelDisplayName(modelId: string): string {
-  return GOOGLE_IMAGE_MODEL_MAP.get(modelId)?.displayName ?? modelId;
-}
-
-export function resolveGoogleModelCapabilities(modelId: string) {
-  return (
-    GOOGLE_IMAGE_MODEL_MAP.get(modelId)?.capabilities ?? {
-      supportsStreaming: true,
-    }
-  );
-}
-
 export function getGoogleImageDefaultModelId() {
   return GOOGLE_IMAGE_MODEL_DESCRIPTORS[0]?.id ?? null;
-}
-
-export function buildGoogleModelCatalog(listedModelIds: string[]): ProviderModel[] {
-  const listedModels = listedModelIds.map((modelId) => ({
-    id: modelId,
-    displayName: resolveGoogleModelDisplayName(modelId),
-    capabilities: resolveGoogleModelCapabilities(modelId),
-  }));
-  const knownImageModels = GOOGLE_IMAGE_MODEL_DESCRIPTORS.filter(
-    (descriptor) => !listedModels.some((model) => model.id === descriptor.id),
-  );
-
-  return [...listedModels, ...knownImageModels];
 }
 
 export function buildGoogleImageCatalog(
   models: ProviderModel[],
 ): CanonicalImageProviderCatalog {
+  const visible = models.filter(isImageCapableModel).map(toProviderModelDescriptor);
   return {
     providerId: 'google',
-    defaultModelId: getGoogleImageDefaultModelId(),
-    models: models.filter(isImageCapableModel).map(toProviderModelDescriptor),
+    defaultModelId: visible.find((model) => model.id === getGoogleImageDefaultModelId())?.id ?? visible[0]?.id ?? null,
+    models: visible,
   };
 }
 

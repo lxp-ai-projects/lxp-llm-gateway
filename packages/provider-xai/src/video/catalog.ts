@@ -4,59 +4,94 @@ import type {
   VideoModelDescriptor,
 } from '@lxp/provider-sdk';
 
-export const XAI_VIDEO_MODEL_DESCRIPTORS = [
+export const XAI_VIDEO_ASPECT_RATIOS = [
+  '1:1',
+  '16:9',
+  '9:16',
+  '4:3',
+  '3:4',
+  '3:2',
+  '2:3',
+  '21:9',
+  '5:2',
+];
+export const XAI_VIDEO_15 = 'grok-imagine-video-1.5';
+export const XAI_VIDEO_LITE = 'grok-imagine-video-1.5-lite';
+export const XAI_VIDEO_LEGACY = 'grok-imagine-video';
+
+// Operational constraints verified against the provider's November 2026 video overview.
+const XAI_VIDEO_MODEL_DESCRIPTORS: VideoModelDescriptor[] = [
   {
-    id: 'grok-imagine-video',
+    id: XAI_VIDEO_LEGACY,
     displayName: 'Grok Imagine Video',
     lifecycleStatus: 'active',
     capabilities: {
       supportsStreaming: false,
       supportsVideoGeneration: true,
       supportsVideoReferenceImages: true,
-      supportsVideoAudioGeneration: false,
+      supportsVideoAudioGeneration: true,
       supportedVideoResolutions: [
         { value: '480p', label: '480p' },
         { value: '720p', label: '720p' },
       ],
-      supportedVideoDurations: [
-        { value: 5, label: '5 seconds' },
-        { value: 10, label: '10 seconds' },
-        { value: 15, label: '15 seconds' },
-      ],
+      supportedVideoDurations: Array.from({ length: 15 }, (_, index) => ({
+        value: index + 1,
+        label: `${index + 1} seconds`,
+      })),
       maxGeneratedVideosPerRequest: 1,
       maxReferenceImagesPerRequest: 7,
       videoDefaults: {
-        durationSeconds: 5,
+        durationSeconds: 8,
         resolution: '480p',
         videoCount: 1,
       },
       allowedVideoProviderParameters: ['xai'],
     },
   },
-] as const satisfies readonly VideoModelDescriptor[];
+  ...[XAI_VIDEO_15, XAI_VIDEO_LITE].map((id): VideoModelDescriptor => ({
+    id,
+    displayName:
+      id === XAI_VIDEO_15
+        ? 'Grok Imagine Video 1.5'
+        : 'Grok Imagine Video 1.5 Lite',
+    lifecycleStatus: 'active',
+    capabilities: {
+      supportsStreaming: false,
+      supportsVideoGeneration: true,
+      supportsVideoReferenceImages: true,
+      supportsVideoAudioGeneration: true,
+      supportedVideoFrameTypes:
+        id === XAI_VIDEO_15 ? ['first_frame', 'last_frame'] : [],
+      supportedVideoResolutions: [
+        { value: '480p', label: '480p' },
+        { value: '720p', label: '720p' },
+        {
+          value: '1080p',
+          label: id === XAI_VIDEO_15 ? '1080p (native)' : '1080p (upscaled)',
+        },
+      ],
+      supportedVideoAspectRatios: XAI_VIDEO_ASPECT_RATIOS.map((value) => ({
+        value,
+        label: value,
+      })),
+      supportedVideoDurations: Array.from({ length: 15 }, (_, index) => ({
+        value: index + 1,
+        label: `${index + 1} seconds`,
+      })),
+      maxGeneratedVideosPerRequest: 1,
+      maxReferenceImagesPerRequest: id === XAI_VIDEO_15 ? 14 : 1,
+      videoDefaults: { durationSeconds: 8, resolution: '480p', videoCount: 1 },
+      allowedVideoProviderParameters: id === XAI_VIDEO_15 ? ['xai'] : [],
+    },
+  })),
+];
 
 const XAI_VIDEO_MODEL_MAP = new Map<string, VideoModelDescriptor>(
   XAI_VIDEO_MODEL_DESCRIPTORS.map((descriptor) => [descriptor.id, descriptor]),
 );
 
-export function isXAiVideoModel(modelId: string): boolean {
-  return XAI_VIDEO_MODEL_MAP.has(modelId);
-}
-
 export function getXAiVideoModelDescriptor(modelId: string) {
   return XAI_VIDEO_MODEL_MAP.get(modelId);
-}
-
-export function resolveXAiVideoModelDisplayName(modelId: string): string {
-  return XAI_VIDEO_MODEL_MAP.get(modelId)?.displayName ?? modelId;
-}
-
-export function resolveXAiVideoModelCapabilities(modelId: string) {
-  return (
-    XAI_VIDEO_MODEL_MAP.get(modelId)?.capabilities ?? {
-      supportsStreaming: true,
-    }
-  );
 }
 
 export function getXAiVideoDefaultModelId() {
@@ -66,10 +101,16 @@ export function getXAiVideoDefaultModelId() {
 export function buildXAiVideoCatalog(
   models: ProviderModel[],
 ): CanonicalVideoProviderCatalog {
+  const visible = models
+    .filter(isVideoCapableModel)
+    .map(toVideoModelDescriptor);
   return {
     providerId: 'xai',
-    defaultModelId: getXAiVideoDefaultModelId(),
-    models: models.filter(isVideoCapableModel).map(toVideoModelDescriptor),
+    defaultModelId:
+      visible.find((model) => model.id === getXAiVideoDefaultModelId())?.id ??
+      visible[0]?.id ??
+      null,
+    models: visible,
   };
 }
 
@@ -81,7 +122,8 @@ function toVideoModelDescriptor(model: ProviderModel): VideoModelDescriptor {
   return {
     id: model.id,
     displayName: model.displayName,
-    lifecycleStatus: XAI_VIDEO_MODEL_MAP.get(model.id)?.lifecycleStatus ?? 'active',
+    lifecycleStatus:
+      XAI_VIDEO_MODEL_MAP.get(model.id)?.lifecycleStatus ?? 'active',
     capabilities: {
       supportsStreaming: model.capabilities?.supportsStreaming ?? true,
       ...(model.capabilities ?? {}),

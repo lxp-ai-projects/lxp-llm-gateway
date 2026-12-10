@@ -162,6 +162,14 @@ export type GatewayImageResolution = string;
 
 export type GatewayImageOutputCompression = number;
 
+export interface GoogleCloudImageOptions {
+  outputUriPrefix?: string;
+  task?: 'UPSCALE' | 'SVG_LAYERING';
+  maskUri?: string;
+  baseImageIndex?: number;
+  video?: { uri: string; mimeType: 'video/mp4' | 'video/webm' | 'video/quicktime' };
+}
+
 export interface GatewayImageGenerationRequest {
   providerId?: ProviderId;
   model?: string;
@@ -175,6 +183,7 @@ export interface GatewayImageGenerationRequest {
   moderation?: string;
   outputFormat?: string;
   outputCompression?: GatewayImageOutputCompression;
+  providerOptions?: { google?: GoogleCloudImageOptions };
 }
 
 export interface GatewayImageEditRequest {
@@ -192,12 +201,14 @@ export interface GatewayImageEditRequest {
   outputFormat?: string;
   outputCompression?: GatewayImageOutputCompression;
   inputFidelity?: string;
+  providerOptions?: { google?: GoogleCloudImageOptions };
 }
 
 export interface GatewayGeneratedImage {
   assetId?: string;
   contentUrl?: string;
   url?: string;
+  storageUri?: string;
   b64Json?: string;
   mimeType?: string;
   revisedPrompt?: string;
@@ -261,6 +272,13 @@ export interface GatewayImageModeCapabilityOptions {
 }
 
 export interface GatewayImageGenerationResponse {
+  usage?: {
+    promptTokens?: number;
+    completionTokens?: number;
+    totalTokens?: number;
+    reasoningTokens?: number;
+    resolution?: string;
+  };
   jobId?: string;
   requestId: string;
   providerId: string;

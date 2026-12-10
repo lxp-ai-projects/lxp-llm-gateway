@@ -80,8 +80,7 @@ export class TenantModelAccessRuleService {
 
     if (
       rule?.maxResolution &&
-      params.resolution &&
-      this.isResolutionAboveLimit(params.resolution, rule.maxResolution)
+      (!params.resolution || this.isResolutionAboveLimit(params.resolution, rule.maxResolution))
     ) {
       throw new ModelAccessLimitException(
         `Image requests for ${params.providerId}/${params.model} cannot exceed resolution ${rule.maxResolution} for this tenant.`,
@@ -111,8 +110,7 @@ export class TenantModelAccessRuleService {
     if (
       rule?.maxDurationSeconds !== null &&
       rule?.maxDurationSeconds !== undefined &&
-      typeof params.durationSeconds === 'number' &&
-      params.durationSeconds > rule.maxDurationSeconds
+      (typeof params.durationSeconds !== 'number' || params.durationSeconds > rule.maxDurationSeconds)
     ) {
       throw new ModelAccessLimitException(
         `Video requests for ${params.providerId}/${params.model} cannot exceed ${rule.maxDurationSeconds} second(s) for this tenant.`,
@@ -121,8 +119,7 @@ export class TenantModelAccessRuleService {
 
     if (
       rule?.maxResolution &&
-      params.resolution &&
-      this.isResolutionAboveLimit(params.resolution, rule.maxResolution)
+      (!params.resolution || this.isResolutionAboveLimit(params.resolution, rule.maxResolution))
     ) {
       throw new ModelAccessLimitException(
         `Video requests for ${params.providerId}/${params.model} cannot exceed resolution ${rule.maxResolution} for this tenant.`,
@@ -291,17 +288,29 @@ export class TenantModelAccessRuleService {
   ): boolean {
     const requested = this.parseResolution(requestedResolution);
     const max = this.parseResolution(maxResolution);
-    if (!requested || !max) {
-      return false;
+    if (!requested || !max) return true;
+    if (requested.explicit && max.explicit) {
+      return requested.width > max.width || requested.height > max.height;
     }
-
-    return requested.width > max.width || requested.height > max.height;
+    return requested.width * requested.height > max.width * max.height;
   }
 
   private parseResolution(
     resolution: string,
-  ): { width: number; height: number } | null {
-    const match = /^(\d{2,5})x(\d{2,5})$/i.exec(resolution.trim());
+  ): { width: number; height: number; explicit: boolean } | null {
+    const normalized = resolution.trim().toLowerCase();
+    const video = /^(360|480|720|1080|1440|2160)p$/.exec(normalized);
+    if (video) {
+      const height = Number(video[1]);
+      return { width: Math.round(height * 16 / 9), height, explicit: false };
+    }
+    const tier = /^(1|2|4|8)k$/.exec(normalized);
+    if (tier) {
+      const side = Number(tier[1]) * 1024;
+      return { width: side, height: side, explicit: false };
+    }
+    if (normalized === '512') return { width: 512, height: 512, explicit: false };
+    const match = /^(\d{2,5})x(\d{2,5})$/.exec(normalized);
     if (!match) {
       return null;
     }
@@ -309,6 +318,7 @@ export class TenantModelAccessRuleService {
     return {
       width: Number(match[1]),
       height: Number(match[2]),
+      explicit: true,
     };
   }
 }

@@ -16,8 +16,32 @@ import type { GatewayServiceAuthContext } from '../auth/auth.types';
 import type { GatewayChatRequestDto } from './dto/gateway-chat-request.dto';
 import { GatewayAuditService } from './gateway-audit.service';
 import { GatewayService } from './gateway.service';
-import { ModelAccessLimitException } from './tenant-model-access-rule.service';
+import {
+  ModelAccessLimitException,
+  TenantModelAccessRuleService,
+} from './tenant-model-access-rule.service';
 import { TenantPolicyLimitException } from './tenant-policy.service';
+
+test('tenant media limits reject omitted and over-limit provider tiers', async () => {
+  const repository = {
+    find: async () => [{
+      effect: 'allow',
+      modelPattern: '*',
+      maxDurationSeconds: 5,
+      maxResolution: '1920x1080',
+    }],
+  } as unknown as ConstructorParameters<typeof TenantModelAccessRuleService>[0];
+  const rules = new TenantModelAccessRuleService(repository);
+  const image = { tenantId: 'tenant', providerId: 'google', model: 'gemini-nano-banana-3' } as const;
+  await rules.assertImageModelAllowed({ ...image, resolution: '1K' });
+  await assert.rejects(rules.assertImageModelAllowed({ ...image, resolution: '8K' }), ModelAccessLimitException);
+  await assert.rejects(rules.assertImageModelAllowed(image), ModelAccessLimitException);
+
+  const video = { tenantId: 'tenant', providerId: 'xai', model: 'grok-imagine-video-1.5' } as const;
+  await rules.assertVideoModelAllowed({ ...video, durationSeconds: 5, resolution: '1080p' });
+  await assert.rejects(rules.assertVideoModelAllowed({ ...video, resolution: '720p' }), ModelAccessLimitException);
+  await assert.rejects(rules.assertVideoModelAllowed({ ...video, durationSeconds: 5, resolution: '4K' }), ModelAccessLimitException);
+});
 
 class FakeProvider implements LlmProviderAdapter {
   readonly providerId = 'nanogpt' as const;

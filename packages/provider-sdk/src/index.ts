@@ -19,11 +19,13 @@ export interface ProviderAccessConfig {
   baseUrl?: string;
   apiKey?: string;
   headers?: Record<string, string>;
+  googleCloudStoragePrefixes?: string[];
 }
 
 export interface ProviderExecutionContext {
   requestId: string;
   userId: string;
+  tenantId?: string;
   providerAccess: ProviderAccessConfig;
   signal?: AbortSignal;
   metadata?: Record<string, unknown>;
@@ -33,7 +35,26 @@ export interface ProviderModel {
   id: string;
   displayName: string;
   capabilities?: Partial<ModelCapability>;
+  discovery?: {
+    source: string;
+    refreshedAt: string;
+    stale: boolean;
+    availability: 'catalog-visible' | 'unknown';
+    supportedOperations?: Array<'chat' | 'image-generation' | 'image-edit' | 'video-generation' | 'video-edit' | 'video-extension'>;
+    executableOperations?: Array<'chat' | 'image-generation' | 'image-edit' | 'video-generation' | 'video-edit' | 'video-extension'>;
+    version?: string;
+    aliases?: string[];
+    description?: string;
+    inputModalities?: string[];
+    outputModalities?: string[];
+    apiMethods?: string[];
+    inputTokenLimit?: number;
+    outputTokenLimit?: number;
+  };
 }
+
+export { DiscoveryHttpError, ModelDiscoveryCache, fetchDiscoveryPage } from './model-discovery.js';
+export { readBoundedResponse } from './bounded-response.js';
 
 export interface ProviderModelDescriptor extends ProviderModel {
   capabilities: Partial<ModelCapability>;

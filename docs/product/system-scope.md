@@ -13,6 +13,10 @@ out of scope.
 
 ## In Scope
 
+The [multimodal provider workflows](../api/multimodal-providers.md) expose
+discovery metadata and native image and asynchronous video generation behind
+the same tenant credential and execution policies.
+
 - LLM gateway API
 - admin control-plane API
 - admin web application

@@ -6,9 +6,10 @@ import { XAiVideoApiClient } from './video/api-client.js';
 
 class XaiProviderAdapterTestDouble extends XaiProviderAdapter {
   constructor(
-    private readonly resolvedAddresses: Array<{ address: string; family: number }> = [
-      { address: '93.184.216.34', family: 4 },
-    ],
+    private readonly resolvedAddresses: Array<{
+      address: string;
+      family: number;
+    }> = [{ address: '93.184.216.34', family: 4 }],
   ) {
     super();
   }
@@ -18,472 +19,133 @@ class XaiProviderAdapterTestDouble extends XaiProviderAdapter {
   }
 }
 
-test('XaiProviderAdapter lists models from the xAI models endpoint', async () => {
-  const calls: Array<{ url: string; init?: RequestInit }> = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
-    calls.push({ url: String(url), init });
-
-    return new Response(
-      JSON.stringify({
-        data: [
-          { id: 'grok-4-fast' },
-          { id: 'grok-imagine-image' },
-          { id: 'grok-imagine-image-pro' },
-          { id: 'grok-imagine-video' },
-        ],
-      }),
-      {
-        status: 200,
-        headers: {
-          'content-type': 'application/json',
-        },
-      },
-    );
-  }) as typeof fetch;
-
-  try {
-    const adapter = new XaiProviderAdapterTestDouble();
-    const models = await adapter.listModels({
-      requestId: 'request-1',
-      userId: 'user-1',
-      providerAccess: {
-        apiKey: 'xai-token',
-      },
-    });
-
-    assert.equal(calls[0]?.url, 'https://api.x.ai/v1/models');
-    assert.equal(
-      (calls[0]?.init?.headers as Record<string, string>).authorization,
-      'Bearer xai-token',
-    );
-    assert.deepEqual(models, [
-      {
-        id: 'grok-4-fast',
-        displayName: 'grok-4-fast',
-        capabilities: {
-          supportsStreaming: true,
-        },
-      },
-      {
-        id: 'grok-imagine-image',
-        displayName: 'Grok Imagine Image',
-        capabilities: {
-          supportsStreaming: false,
-          supportsImageGeneration: true,
-          supportsImageEditing: true,
-          supportedImageAspectRatios: [
-            {
-              value: 'auto',
-              label: 'Auto',
-              useCase: 'Model auto-selects the best ratio for the prompt.',
-            },
-            {
-              value: '1:1',
-              label: '1:1',
-              useCase: 'Social media, thumbnails',
-            },
-            {
-              value: '16:9',
-              label: '16:9',
-              useCase: 'Widescreen, mobile, stories',
-            },
-            {
-              value: '9:16',
-              label: '9:16',
-              useCase: 'Widescreen, mobile, stories',
-            },
-            {
-              value: '4:3',
-              label: '4:3',
-              useCase: 'Presentations, portraits',
-            },
-            {
-              value: '3:4',
-              label: '3:4',
-              useCase: 'Presentations, portraits',
-            },
-            {
-              value: '3:2',
-              label: '3:2',
-              useCase: 'Photography',
-            },
-            {
-              value: '2:3',
-              label: '2:3',
-              useCase: 'Photography',
-            },
-            {
-              value: '2:1',
-              label: '2:1',
-              useCase: 'Banners, headers',
-            },
-            {
-              value: '1:2',
-              label: '1:2',
-              useCase: 'Banners, headers',
-            },
-            {
-              value: '19.5:9',
-              label: '19.5:9',
-              useCase: 'Modern smartphone displays',
-            },
-            {
-              value: '9:19.5',
-              label: '9:19.5',
-              useCase: 'Modern smartphone displays',
-            },
-            {
-              value: '20:9',
-              label: '20:9',
-              useCase: 'Ultra-wide displays',
-            },
-            {
-              value: '9:20',
-              label: '9:20',
-              useCase: 'Ultra-wide displays',
-            },
-          ],
-          supportedImageResponseFormats: ['url', 'b64_json'],
-          supportedImageResolutions: [
-            {
-              value: '1k',
-              label: '1k',
-            },
-            {
-              value: '2k',
-              label: '2k',
-            },
-          ],
-          maxGeneratedImagesPerRequest: 4,
-          maxReferenceImagesPerRequest: 5,
-          imageDefaults: {
-            aspectRatio: 'auto',
-            responseFormat: 'url',
-            resolution: '1k',
-            imageCount: 1,
-          },
-        },
-      },
-      {
-        id: 'grok-imagine-image-pro',
-        displayName: 'Grok Imagine Image Pro',
-        capabilities: {
-          supportsStreaming: false,
-          supportsImageGeneration: true,
-          supportsImageEditing: true,
-          supportedImageAspectRatios: [
-            {
-              value: 'auto',
-              label: 'Auto',
-              useCase: 'Model auto-selects the best ratio for the prompt.',
-            },
-            {
-              value: '1:1',
-              label: '1:1',
-              useCase: 'Social media, thumbnails',
-            },
-            {
-              value: '16:9',
-              label: '16:9',
-              useCase: 'Widescreen, mobile, stories',
-            },
-            {
-              value: '9:16',
-              label: '9:16',
-              useCase: 'Widescreen, mobile, stories',
-            },
-            {
-              value: '4:3',
-              label: '4:3',
-              useCase: 'Presentations, portraits',
-            },
-            {
-              value: '3:4',
-              label: '3:4',
-              useCase: 'Presentations, portraits',
-            },
-            {
-              value: '3:2',
-              label: '3:2',
-              useCase: 'Photography',
-            },
-            {
-              value: '2:3',
-              label: '2:3',
-              useCase: 'Photography',
-            },
-            {
-              value: '2:1',
-              label: '2:1',
-              useCase: 'Banners, headers',
-            },
-            {
-              value: '1:2',
-              label: '1:2',
-              useCase: 'Banners, headers',
-            },
-            {
-              value: '19.5:9',
-              label: '19.5:9',
-              useCase: 'Modern smartphone displays',
-            },
-            {
-              value: '9:19.5',
-              label: '9:19.5',
-              useCase: 'Modern smartphone displays',
-            },
-            {
-              value: '20:9',
-              label: '20:9',
-              useCase: 'Ultra-wide displays',
-            },
-            {
-              value: '9:20',
-              label: '9:20',
-              useCase: 'Ultra-wide displays',
-            },
-          ],
-          supportedImageResponseFormats: ['url', 'b64_json'],
-          supportedImageResolutions: [
-            {
-              value: '1k',
-              label: '1k',
-            },
-            {
-              value: '2k',
-              label: '2k',
-            },
-          ],
-          maxGeneratedImagesPerRequest: 4,
-          maxReferenceImagesPerRequest: 5,
-          imageDefaults: {
-            aspectRatio: 'auto',
-            responseFormat: 'url',
-            resolution: '1k',
-            imageCount: 1,
-          },
-        },
-      },
-      {
-        id: 'grok-imagine-video',
-        displayName: 'Grok Imagine Video',
-        capabilities: {
-          supportsStreaming: false,
-          supportsVideoGeneration: true,
-          supportsVideoReferenceImages: true,
-          supportsVideoAudioGeneration: false,
-          supportedVideoResolutions: [
-            {
-              value: '480p',
-              label: '480p',
-            },
-            {
-              value: '720p',
-              label: '720p',
-            },
-          ],
-          supportedVideoDurations: [
-            {
-              value: 5,
-              label: '5 seconds',
-            },
-            {
-              value: 10,
-              label: '10 seconds',
-            },
-            {
-              value: 15,
-              label: '15 seconds',
-            },
-          ],
-          maxGeneratedVideosPerRequest: 1,
-          maxReferenceImagesPerRequest: 7,
-          videoDefaults: {
-            durationSeconds: 5,
-            resolution: '480p',
-            videoCount: 1,
-          },
-          allowedVideoProviderParameters: ['xai'],
-        },
-      },
-    ]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+test('xAI discovers, deduplicates and routes a newly listed chat model', async (t) => {
+  const calls = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, init?: RequestInit) => {
+      switch (new URL(url).pathname) {
+        case '/v1/models':
+          return Response.json({
+            data: [{ id: 'grok-future' }, { id: 'current' }, { id: 'unknown' }],
+          });
+        case '/v1/language-models':
+          return Response.json({
+            models: [
+              { id: 'grok-future', version: '42', aliases: ['current'] },
+            ],
+          });
+        case '/v1/image-generation-models':
+          return Response.json({ models: [{ id: 'grok-imagine-image' }] });
+        case '/v1/video-generation-models':
+          return Response.json({
+            models: [
+              { id: 'grok-imagine-video-1.5' },
+              { id: 'grok-imagine-video-1.5-lite' },
+            ],
+          });
+        case '/v1/chat/completions':
+          assert.equal(JSON.parse(String(init?.body)).model, 'grok-future');
+          return Response.json({
+            choices: [{ message: { content: 'hello' } }],
+          });
+        default:
+          throw new Error('Unexpected endpoint');
+      }
+    },
+  );
+  const adapter = new XaiProviderAdapterTestDouble();
+  const context = {
+    requestId: 'discovery',
+    userId: 'user',
+    tenantId: 'tenant',
+    providerAccess: { apiKey: 'mock' },
+  };
+  const [models, same] = await Promise.all([
+    adapter.listModels(context),
+    adapter.listModels(context),
+  ]);
+  assert.deepEqual(models, same);
+  assert.equal(calls.mock.callCount(), 4);
+  assert.deepEqual(
+    models.map((model) => model.id),
+    [
+      'grok-future',
+      'unknown',
+      'grok-imagine-image',
+      'grok-imagine-video-1.5',
+      'grok-imagine-video-1.5-lite',
+    ],
+  );
+  assert.equal(models[0]?.discovery?.version, '42');
+  assert.deepEqual(models[0]?.discovery?.aliases, ['current']);
+  assert.equal(models[1]?.capabilities, undefined);
+  const image = await adapter.listImageCatalog(context);
+  assert.equal(image.defaultModelId, 'grok-imagine-image');
+  assert.equal(image.models.length, 1);
+  const video = await adapter.listVideoCatalog(context);
+  assert.equal(
+    video.models[0]?.capabilities.supportedVideoResolutions?.[2]?.label,
+    '1080p (native)',
+  );
+  assert.equal(
+    video.models[1]?.capabilities.supportedVideoResolutions?.[2]?.label,
+    '1080p (upscaled)',
+  );
+  const result = await adapter.chat(
+    { model: models[0]?.id, messages: [{ role: 'user', content: 'hello' }] },
+    context,
+  );
+  assert.equal(result.message.content, 'hello');
 });
 
-test('XaiProviderAdapter exposes a normalized image catalog with the expected default model', async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response(
-      JSON.stringify({
-        data: [{ id: 'grok-4-fast' }],
-      }),
-      {
-        status: 200,
-        headers: {
-          'content-type': 'application/json',
-        },
-      },
-    )) as typeof fetch;
-
-  try {
-    const adapter = new XaiProviderAdapterTestDouble();
-    const catalog = await adapter.listImageCatalog?.({
-      requestId: 'request-1',
-      userId: 'user-1',
-      providerAccess: {
-        apiKey: 'xai-token',
-      },
+test('xAI refresh preserves stale snapshots on partial failure and evicts them on denial', async (t) => {
+  let state = 'initial';
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const category = new URL(url).pathname.split('/').at(-1);
+    if (category === 'models') return Response.json({ data: [] });
+    if (category === 'language-models' && state === 'partial')
+      return new Response(null, { status: 503 });
+    if (category === 'video-generation-models' && state === 'denied')
+      return new Response(null, { status: 403 });
+    return Response.json({
+      models:
+        category === 'language-models' && state === 'initial'
+          ? [{ id: 'model-a' }]
+          : [],
     });
-
-    assert.ok(catalog);
-    assert.equal(catalog.providerId, 'xai');
-    assert.equal(catalog.defaultModelId, 'grok-imagine-image');
-    assert.deepEqual(
-      catalog.models.map((model) => model.id),
-      ['grok-imagine-image', 'grok-imagine-image-pro'],
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('XaiProviderAdapter exposes a normalized video catalog with the expected default model', async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response(
-      JSON.stringify({
-        data: [{ id: 'grok-imagine-video' }],
-      }),
-      {
-        status: 200,
-        headers: {
-          'content-type': 'application/json',
-        },
-      },
-    )) as typeof fetch;
-
-  try {
-    const adapter = new XaiProviderAdapterTestDouble();
-    const catalog = await adapter.listVideoCatalog?.({
-      requestId: 'request-video-catalog',
-      userId: 'user-1',
-      providerAccess: {
-        apiKey: 'xai-token',
-      },
-    });
-
-    assert.ok(catalog);
-    assert.equal(catalog.providerId, 'xai');
-    assert.equal(catalog.defaultModelId, 'grok-imagine-video');
-    assert.deepEqual(
-      catalog.models.map((model) => model.id),
-      ['grok-imagine-video'],
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('XaiProviderAdapter marks the image model with supported aspect ratios', async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response(
-      JSON.stringify({
-        data: [{ id: 'grok-imagine-image' }],
-      }),
-      {
-        status: 200,
-        headers: {
-          'content-type': 'application/json',
-        },
-      },
-    )) as typeof fetch;
-
-  try {
-    const adapter = new XaiProviderAdapterTestDouble();
-    const models = await adapter.listModels({
-      requestId: 'request-1',
-      userId: 'user-1',
-      providerAccess: {
-        apiKey: 'xai-token',
-      },
-    });
-
-    const imagineImageModel = models.find(
-      (model) => model.id === 'grok-imagine-image',
-    );
-    const imagineImageProModel = models.find(
-      (model) => model.id === 'grok-imagine-image-pro',
-    );
-    assert.ok(imagineImageModel);
-    assert.equal(imagineImageModel.displayName, 'Grok Imagine Image');
-    assert.equal(
-      imagineImageModel.capabilities?.supportsImageGeneration,
-      true,
-    );
-    assert.equal(imagineImageModel.capabilities?.supportsImageEditing, true);
-    assert.deepEqual(
-      imagineImageModel.capabilities?.supportedImageAspectRatios?.map(
-        (ratio) => ratio.value,
-      ),
-      [
-        'auto',
-        '1:1',
-        '16:9',
-        '9:16',
-        '4:3',
-        '3:4',
-        '3:2',
-        '2:3',
-        '2:1',
-        '1:2',
-        '19.5:9',
-        '9:19.5',
-        '20:9',
-        '9:20',
-      ],
-    );
-    assert.deepEqual(imagineImageModel.capabilities?.supportedImageResolutions, [
-      {
-        value: '1k',
-        label: '1k',
-      },
-      {
-        value: '2k',
-        label: '2k',
-      },
-    ]);
-    assert.deepEqual(
-      imagineImageModel.capabilities?.supportedImageResponseFormats,
-      ['url', 'b64_json'],
-    );
-    assert.equal(
-      imagineImageModel.capabilities?.maxGeneratedImagesPerRequest,
-      4,
-    );
-    assert.equal(
-      imagineImageModel.capabilities?.maxReferenceImagesPerRequest,
-      5,
-    );
-    assert.deepEqual(imagineImageModel.capabilities?.imageDefaults, {
-      aspectRatio: 'auto',
-      responseFormat: 'url',
-      resolution: '1k',
-      imageCount: 1,
-    });
-
-    assert.ok(imagineImageProModel);
-    assert.equal(imagineImageProModel.displayName, 'Grok Imagine Image Pro');
-    assert.equal(
-      imagineImageProModel.capabilities?.supportsImageGeneration,
-      true,
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  });
+  const adapter = new XaiProviderAdapterTestDouble();
+  const context = {
+    requestId: 'discovery',
+    userId: 'user',
+    tenantId: 'tenant-a',
+    providerAccess: { apiKey: 'mock' },
+  };
+  const refresh = { ...context, metadata: { refreshDiscovery: true } };
+  assert.equal((await adapter.listModels(context)).length, 1);
+  state = 'partial';
+  const stale = await adapter.listModels(refresh);
+  assert.equal(stale[0]?.discovery?.stale, true);
+  assert.equal(stale[0]?.discovery?.availability, 'unknown');
+  await assert.rejects(
+    adapter.listModels({ ...context, tenantId: 'tenant-b' }),
+    /503/,
+  );
+  await assert.rejects(
+    adapter.listModels({ ...context, providerAccess: { apiKey: 'rotated' } }),
+    /503/,
+  );
+  state = 'removed';
+  assert.deepEqual(await adapter.listModels(refresh), []);
+  assert.equal((await adapter.listImageCatalog(context)).defaultModelId, null);
+  state = 'initial';
+  await adapter.listModels(refresh);
+  state = 'denied';
+  await assert.rejects(adapter.listModels(refresh), /403/);
+  state = 'partial';
+  await assert.rejects(adapter.listModels(context), /503/);
+  assert.equal(fetchMock.mock.callCount(), 32);
 });
 
 test('XaiProviderAdapter sends chat requests to the xAI chat completions endpoint', async () => {
@@ -787,44 +449,43 @@ test('XaiProviderAdapter polls completed video jobs and downloads the provider a
 
   try {
     const adapter = new XaiProviderAdapterTestDouble();
-    const job = await adapter.getVideoGenerationJob?.(
-      'video-request-123',
-      {
-        requestId: 'request-video-status',
-        userId: 'user-1',
-        providerAccess: {
-          apiKey: 'xai-token',
-        },
-        metadata: {
-          requestedModel: 'grok-imagine-video',
-          prompt: 'Animate the portrait with subtle motion',
-        },
+    const job = await adapter.getVideoGenerationJob?.('video-request-123', {
+      requestId: 'request-video-status',
+      userId: 'user-1',
+      providerAccess: {
+        apiKey: 'xai-token',
       },
-    );
+      metadata: {
+        requestedModel: 'grok-imagine-video',
+        prompt: 'Animate the portrait with subtle motion',
+      },
+    });
 
     assert.equal(job?.status, 'succeeded');
     assert.equal(job?.outputs[0]?.contentUrl, 'https://videos.x.ai/output.mp4');
 
-    const stream = await adapter.downloadVideoOutput?.(
-      'video-request-123',
-      0,
-      {
-        requestId: 'request-video-download',
-        userId: 'user-1',
-        providerAccess: {
-          apiKey: 'xai-token',
-        },
-        metadata: {
-          requestedModel: 'grok-imagine-video',
-        },
+    const stream = await adapter.downloadVideoOutput?.('video-request-123', 0, {
+      requestId: 'request-video-download',
+      userId: 'user-1',
+      providerAccess: {
+        apiKey: 'xai-token',
       },
-    );
+      metadata: {
+        requestedModel: 'grok-imagine-video',
+      },
+    });
     const reader = stream?.getReader();
     const firstChunk = await reader?.read();
 
     assert.match(new TextDecoder().decode(firstChunk?.value), /video-bytes/);
-    assert.ok(calls.some((call) => call.url === 'https://api.x.ai/v1/videos/video-request-123'));
-    assert.ok(calls.some((call) => call.url === 'https://videos.x.ai/output.mp4'));
+    assert.ok(
+      calls.some(
+        (call) => call.url === 'https://api.x.ai/v1/videos/video-request-123',
+      ),
+    );
+    assert.ok(
+      calls.some((call) => call.url === 'https://videos.x.ai/output.mp4'),
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

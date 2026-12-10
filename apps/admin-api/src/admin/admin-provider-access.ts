@@ -6,7 +6,7 @@ const CATALOG_SAFE_HOSTS: Record<ProviderId, string[]> = {
   anthropic: ['api.anthropic.com'],
   augure: ['api.augureai.ca'],
   deepseek: ['api.deepseek.com'],
-  google: ['generativelanguage.googleapis.com'],
+  google: ['generativelanguage.googleapis.com', 'aiplatform.googleapis.com'],
   groq: ['api.groq.com'],
   mistral: ['api.mistral.ai'],
   moonshot: ['api.moonshot.ai'],

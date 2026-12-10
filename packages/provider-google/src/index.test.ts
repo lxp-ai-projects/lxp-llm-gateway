@@ -19,7 +19,17 @@ class GoogleProviderAdapterTestDouble extends GoogleProviderAdapter {
   }
 }
 
-test('GoogleProviderAdapter exposes Veo and Omni video models', async () => {
+test('GoogleProviderAdapter exposes Veo and Omni video models', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      models: [
+        'veo-3.1-generate-preview',
+        'veo-3.1-fast-generate-preview',
+        'veo-3.1-lite-generate-preview',
+        'gemini-omni-1.1-flash',
+      ].map((id) => ({ name: 'models/' + id })),
+    }),
+  );
   const adapter = new GoogleProviderAdapter();
   const catalog = await adapter.listVideoCatalog?.({
     requestId: 'video-catalog',
@@ -277,118 +287,247 @@ test('GoogleProviderAdapter downloads an Omni file when its URI is relative', as
   }
 });
 
-test('GoogleProviderAdapter lists chat and image models with provider-owned image metadata', async () => {
-  const calls: Array<{ url: string; init?: RequestInit }> = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
-    calls.push({ url: String(url), init });
-
-    return new Response(
-      JSON.stringify({
-        data: [{ id: 'gemini-2.5-pro' }, { id: 'gemini-2.5-flash-image' }],
-      }),
-      {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      },
-    );
-  }) as typeof fetch;
-
-  try {
-    const adapter = new GoogleProviderAdapter();
-    const models = await adapter.listModels({
-      requestId: 'request-1',
-      userId: 'user-1',
-      providerAccess: { apiKey: 'google-token' },
-    });
-
-    assert.equal(
-      calls[0]?.url,
-      'https://generativelanguage.googleapis.com/v1beta/openai/models',
-    );
-    assert.equal(
-      (calls[0]?.init?.headers as Record<string, string>).authorization,
-      'Bearer google-token',
-    );
-
-    const flashImage = models.find(
-      (model) => model.id === 'gemini-2.5-flash-image',
-    );
-    const proImage = models.find(
-      (model) => model.id === 'gemini-3-pro-image-preview',
-    );
-    const nanoBanana2 = models.find(
-      (model) => model.id === 'gemini-3.1-flash-image-preview',
-    );
-
-    assert.ok(flashImage);
-    assert.equal(flashImage.displayName, 'Nano Banana');
-    assert.equal(flashImage.capabilities?.supportsImageGeneration, true);
-    assert.equal(flashImage.capabilities?.supportsImageEditing, true);
-    assert.deepEqual(flashImage.capabilities?.supportedImageResponseFormats, [
-      'b64_json',
-    ]);
-    assert.deepEqual(flashImage.capabilities?.supportedImageResolutions, [
-      { value: '1K', label: '1K' },
-    ]);
-
-    assert.ok(proImage);
-    assert.equal(proImage.displayName, 'Nano Banana Pro');
-    assert.equal(proImage.capabilities?.maxReferenceImagesPerRequest, 14);
-    assert.deepEqual(proImage.capabilities?.supportedImageResolutions, [
-      { value: '1K', label: '1K' },
-      { value: '2K', label: '2K' },
-      { value: '4K', label: '4K' },
-    ]);
-
-    assert.ok(nanoBanana2);
-    assert.equal(nanoBanana2.displayName, 'Nano Banana 2');
-    assert.deepEqual(nanoBanana2.capabilities?.supportedImageResolutions, [
-      { value: '512', label: '512' },
-      { value: '1K', label: '1K' },
-      { value: '2K', label: '2K' },
-      { value: '4K', label: '4K' },
-    ]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+test('Gemini Developer discovery follows pagination and preserves metadata', async (t) => {
+  const calls = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, options: RequestInit) => {
+      const parsed = new URL(url);
+      assert.equal(parsed.pathname, '/v1beta/models');
+      assert.equal(new Headers(options.headers).get('x-goog-api-key'), 'mock');
+      return Response.json(
+        parsed.searchParams.has('pageToken')
+          ? {
+              models: [
+                {
+                  name: 'models/gemini-2.5-flash-image',
+                  supportedGenerationMethods: ['generateContent'],
+                },
+              ],
+            }
+          : {
+              nextPageToken: 'next',
+              models: [
+                {
+                  name: 'models/unknown-new-model',
+                  version: '7',
+                  inputTokenLimit: 4096,
+                },
+              ],
+            },
+      );
+    },
+  );
+  const adapter = new GoogleProviderAdapter();
+  const context = {
+    requestId: 'discovery',
+    userId: 'user',
+    tenantId: 'tenant',
+    providerAccess: { apiKey: 'mock' },
+  };
+  const models = await adapter.listModels(context);
+  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(models[0]?.discovery?.version, '7');
+  assert.equal(models[0]?.discovery?.inputTokenLimit, 4096);
+  assert.equal(models[0]?.capabilities, undefined);
+  const catalog = await adapter.listImageCatalog(context);
+  assert.equal(catalog.defaultModelId, 'gemini-2.5-flash-image');
+  assert.equal(catalog.models.length, 1);
+  assert.equal(calls.mock.callCount(), 2);
 });
 
-test('GoogleProviderAdapter exposes a normalized image catalog with the expected default model', async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    new Response(
-      JSON.stringify({
-        data: [{ id: 'gemini-2.5-pro' }],
-      }),
+test('Google Cloud discovery keeps publisher visibility distinct from inference access', async (t) => {
+  const calls = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, options: RequestInit) => {
+      assert.equal(new URL(url).pathname, '/v1beta1/publishers/google/models');
+      assert.equal(
+        new Headers(options.headers).get('authorization'),
+        'Bearer mock',
+      );
+      assert.equal(new Headers(options.headers).has('x-goog-api-key'), false);
+      return Response.json({
+        publisherModels: [
+          {
+            name: 'publishers/google/models/gemini-nano-banana-3',
+            versionId: '1',
+          },
+        ],
+      });
+    },
+  );
+  const adapter = new GoogleProviderAdapter();
+  const context = {
+    requestId: 'discovery',
+    userId: 'user',
+    tenantId: 'tenant',
+    providerAccess: {
+      apiKey: 'mock',
+      baseUrl:
+        'https://aiplatform.googleapis.com/v1/projects/project-a/locations/global',
+    },
+  };
+  const [model] = await adapter.listModels(context);
+  assert.equal(model?.id, 'gemini-nano-banana-3');
+  assert.equal(model?.discovery?.availability, 'unknown');
+  await adapter.listModels({
+    ...context,
+    providerAccess: {
+      ...context.providerAccess,
+      baseUrl: context.providerAccess.baseUrl.replace('project-a', 'project-b'),
+    },
+  });
+  assert.equal(calls.mock.callCount(), 2);
+});
+
+test('Nano Banana 3 uses native Cloud GenerateContent and returns a storage reference for 8K', async (t) => {
+  const outputUriPrefix = 'gs://test-bucket/output/';
+  const calls = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, options: RequestInit) => {
+      assert.equal(
+        url,
+        'https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent',
+      );
+      assert.equal(
+        new Headers(options.headers).get('authorization'),
+        'Bearer mock',
+      );
+      const body = JSON.parse(String(options.body));
+      assert.equal(body.generationConfig.imageConfig.imageSize, '8K');
+      assert.equal(body.generationConfig.imageConfig.background, 'TRANSPARENT');
+      assert.equal(body.outputConfig.outputUriPrefix, outputUriPrefix);
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  fileData: {
+                    mimeType: 'image/png',
+                    fileUri: outputUriPrefix + 'image.png',
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    },
+  );
+  const adapter = new GoogleProviderAdapter();
+  const context = {
+    requestId: 'image',
+    userId: 'user',
+    providerAccess: {
+      apiKey: 'mock',
+      baseUrl:
+        'https://aiplatform.googleapis.com/v1/projects/test-project/locations/global',
+      googleCloudStoragePrefixes: [outputUriPrefix],
+    },
+  };
+  const request = {
+    model: 'gemini-nano-banana-3',
+    prompt: 'A lamp',
+    resolution: '8K',
+    background: 'transparent',
+    providerOptions: { google: { outputUriPrefix } },
+  };
+  const image = await adapter.generateImage(request, context);
+  assert.deepEqual(image.images, [
+    { mimeType: 'image/png', storageUri: outputUriPrefix + 'image.png' },
+  ]);
+  await assert.rejects(
+    adapter.generateImage(
       {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
+        ...request,
+        providerOptions: {
+          google: { outputUriPrefix: 'gs://other-bucket/output/' },
+        },
       },
-    )) as typeof fetch;
+      context,
+    ),
+    /allowed prefixes/,
+  );
+  await assert.rejects(
+    adapter.generateImage(request, {
+      ...context,
+      providerAccess: { apiKey: 'mock' },
+    }),
+    /global OAuth/,
+  );
+  await assert.rejects(
+    adapter.generateImage({ ...request, providerOptions: undefined }, context),
+    /Cloud Storage/,
+  );
+  await assert.rejects(
+    adapter.generateImage(
+      { ...request, resolution: '1536x768', aspectRatio: '1:1' },
+      context,
+    ),
+    /mutually exclusive/,
+  );
+  assert.equal(calls.mock.callCount(), 1);
+});
 
-  try {
-    const adapter = new GoogleProviderAdapter();
-    const catalog = await adapter.listImageCatalog?.({
-      requestId: 'request-1',
-      userId: 'user-1',
-      providerAccess: { apiKey: 'google-token' },
-    });
-
-    assert.ok(catalog);
-    assert.equal(catalog.providerId, 'google');
-    assert.equal(catalog.defaultModelId, 'gemini-2.5-flash-image');
-    assert.deepEqual(
-      catalog.models.map((model) => model.id),
-      [
-        'gemini-2.5-flash-image',
-        'gemini-3-pro-image-preview',
-        'gemini-3.1-flash-image-preview',
+test('Nano Banana 3 serializes a mask and marks the base among multiple image references', async (t) => {
+  const fetchMock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (_url: string, options: RequestInit) => {
+      const body = JSON.parse(String(options.body));
+      const parts = body.contents[0].parts;
+      assert.equal(parts.length, 4);
+      assert.equal(parts[1].imageMetadata, undefined);
+      assert.equal(parts[2].imageMetadata.referenceType, 'BASE_IMAGE');
+      assert.equal(parts[3].imageMetadata.referenceType, 'MASK');
+      assert.equal(parts[3].fileData.mimeType, 'image/png');
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } },
+              ],
+            },
+          },
+        ],
+        usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 200 },
+      });
+    },
+  );
+  const adapter = new GoogleProviderAdapterTestDouble([]);
+  const result = await adapter.editImage(
+    {
+      model: 'gemini-nano-banana-3',
+      prompt: 'Change the wall color',
+      images: [
+        { type: 'data_url', url: 'data:image/png;base64,aW1hZ2U=' },
+        { type: 'data_url', url: 'data:image/png;base64,aW1hZ2U=' },
       ],
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+      providerOptions: {
+        google: {
+          maskUri: 'gs://test-bucket/assets/mask.png',
+          baseImageIndex: 1,
+        },
+      },
+    },
+    {
+      requestId: 'edit',
+      userId: 'user',
+      providerAccess: {
+        apiKey: 'mock',
+        baseUrl:
+          'https://aiplatform.googleapis.com/v1/projects/test-project/locations/global',
+        googleCloudStoragePrefixes: ['gs://test-bucket/assets/'],
+      },
+    },
+  );
+  assert.equal(result.images[0]?.mimeType, 'image/png');
+  assert.equal(result.usage?.promptTokens, 100);
+  assert.equal(fetchMock.mock.callCount(), 1);
 });
 
 test('GoogleProviderAdapter sends chat requests to the Gemini OpenAI-compatible chat completions endpoint', async () => {

@@ -11,7 +11,10 @@ export function mapXAiAcceptedVideoJob(
   context: ProviderExecutionContext,
   payload: XAiVideoGenerationAcceptedPayload,
 ): GatewayVideoGenerationJob {
-  const jobId = payload.request_id ?? context.requestId;
+  const jobId = payload.request_id;
+  if (typeof jobId !== 'string' || !jobId.trim()) {
+    throw new Error('xAI accepted the video request without providing a request identifier.');
+  }
 
   return {
     id: jobId,
@@ -47,7 +50,8 @@ export function mapXAiVideoJob(
     status,
     createdAt: new Date().toISOString(),
     completedAt: status === 'succeeded' ? new Date().toISOString() : undefined,
-    error: payload.error,
+    error: payload.status === 'expired' ? 'The xAI video request expired.'
+      : payload.status === 'failed' ? 'xAI video generation failed.' : undefined,
     outputs:
       typeof contentUrl === 'string' && contentUrl.trim().length > 0
         ? [
@@ -61,10 +65,8 @@ export function mapXAiVideoJob(
     providerMetadata: {
       requestId: payload.request_id ?? null,
       upstreamStatus: payload.status ?? null,
-      videoUrl: contentUrl ?? null,
       durationSeconds: durationSeconds ?? null,
       respectModeration: payload.video?.respect_moderation ?? null,
-      error: payload.error ?? null,
     },
   };
 }

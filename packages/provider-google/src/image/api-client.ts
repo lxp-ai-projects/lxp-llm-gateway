@@ -1,4 +1,16 @@
-import type { ProviderExecutionContext } from '@lxp/provider-sdk';
+import {
+  fetchDiscoveryPage,
+  ProviderHttpError,
+  type ProviderExecutionContext,
+  type ProviderModel,
+} from '@lxp/provider-sdk';
+import { getGoogleImageModelDescriptor } from './catalog.js';
+import { buildGoogleVideoCatalog } from '../video/catalog.js';
+import {
+  GOOGLE_CLOUD_ORIGIN,
+  NANO_BANANA_3,
+  resolveGoogleCloudAccess,
+} from '../cloud-access.js';
 
 export class GoogleImageApiClient {
   constructor(
@@ -7,23 +19,160 @@ export class GoogleImageApiClient {
     private readonly requestTimeoutMs: number,
   ) {}
 
-  async listModelIds(context: ProviderExecutionContext): Promise<string[]> {
-    const response = await fetch(`${this.resolveOpenAiBaseUrl(context)}/models`, {
-      headers: this.resolveOpenAiHeaders(context),
-    });
+  async listModels(
+    context: ProviderExecutionContext,
+  ): Promise<ProviderModel[]> {
+    const cloud = resolveGoogleCloudAccess(context);
+    if (cloud) return this.listPublisherModels(cloud);
+    const baseUrl = this.resolveNativeBaseUrl(context);
+    const headers = this.resolveNativeHeaders(context);
+    const models = new Map<string, ProviderModel>();
+    const tokens = new Set<string>();
+    const video = buildGoogleVideoCatalog();
+    const refreshedAt = new Date().toISOString();
+    let pageToken: string | undefined;
+    do {
+      const query = new URLSearchParams({ pageSize: '100' });
+      if (pageToken) query.set('pageToken', pageToken);
+      const payload = (await fetchDiscoveryPage(
+        `${baseUrl}/models?${query}`,
+        headers,
+      )) as {
+        nextPageToken?: string;
+        models?: Array<{
+          name: string;
+          displayName?: string;
+          description?: string;
+          version?: string;
+          baseModelId?: string;
+          supportedGenerationMethods?: string[];
+          inputTokenLimit?: number;
+          outputTokenLimit?: number;
+        }>;
+      };
+      if (
+        !Array.isArray(payload.models) ||
+        payload.models.some((model) => !/^models\/[^/]+$/.test(model?.name))
+      ) {
+        throw new Error('Invalid Gemini Developer API model listing.');
+      }
+      for (const model of payload.models) {
+        const id = model.name.slice('models/'.length);
+        const methods = model.supportedGenerationMethods ?? [];
+        const enrichment =
+          (id !== NANO_BANANA_3 &&
+            methods.includes('generateContent') &&
+            getGoogleImageModelDescriptor(id)) ||
+          video.models.find((entry) => entry.id === id);
+        models.set(id, {
+          id,
+          displayName: model.displayName ?? enrichment?.displayName ?? id,
+          capabilities: enrichment?.capabilities,
+          discovery: {
+            source: 'gemini-developer-api',
+            availability: 'catalog-visible',
+            refreshedAt,
+            stale: false,
+            version: model.version,
+            description: model.description,
+            apiMethods: methods,
+            supportedOperations: enrichment?.capabilities
+              .supportsVideoGeneration
+              ? ['video-generation']
+              : enrichment
+                ? ['image-generation', 'image-edit']
+                : undefined,
+            executableOperations: enrichment?.capabilities
+              .supportsVideoGeneration
+              ? ['video-generation']
+              : enrichment
+                ? ['image-generation', 'image-edit']
+                : undefined,
+            inputTokenLimit: model.inputTokenLimit,
+            outputTokenLimit: model.outputTokenLimit,
+          },
+        });
+      }
+      pageToken = payload.nextPageToken;
+      if (pageToken && (tokens.has(pageToken) || tokens.size >= 49)) {
+        throw new Error(
+          'Gemini Developer API model pagination did not complete.',
+        );
+      }
+      if (pageToken) tokens.add(pageToken);
+    } while (pageToken);
+    return [...models.values()];
+  }
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Google Gemini model listing failed with status ${response.status}: ${errorText}`,
-      );
-    }
-
-    const payload = (await response.json()) as {
-      data?: Array<{ id: string }>;
-    };
-
-    return (payload.data ?? []).map((model) => model.id);
+  private async listPublisherModels(
+    cloud: NonNullable<ReturnType<typeof resolveGoogleCloudAccess>>,
+  ) {
+    const models = new Map<string, ProviderModel>();
+    const tokens = new Set<string>();
+    const refreshedAt = new Date().toISOString();
+    let pageToken: string | undefined;
+    do {
+      const query = new URLSearchParams({
+        pageSize: '100',
+        listAllVersions: 'true',
+      });
+      if (pageToken) query.set('pageToken', pageToken);
+      const payload = (await fetchDiscoveryPage(
+        `${GOOGLE_CLOUD_ORIGIN}/v1beta1/publishers/google/models?${query}`,
+        { ...cloud.headers, 'x-goog-user-project': cloud.project },
+      )) as {
+        publisherModels?: Array<{ name: string; versionId?: string }>;
+        nextPageToken?: string;
+      };
+      if (
+        !payload ||
+        typeof payload !== 'object' ||
+        Array.isArray(payload) ||
+        (payload.publisherModels !== undefined &&
+          !Array.isArray(payload.publisherModels))
+      ) {
+        throw new Error('Invalid Google Cloud publisher model listing.');
+      }
+      for (const model of payload.publisherModels ?? []) {
+        const id = /^publishers\/google\/models\/([^/]+)$/.exec(
+          model?.name,
+        )?.[1];
+        if (!id) throw new Error('Invalid Google Cloud publisher model name.');
+        const enrichment =
+          id === NANO_BANANA_3 ? getGoogleImageModelDescriptor(id) : undefined;
+        models.set(id, {
+          id,
+          displayName: enrichment?.displayName ?? id,
+          capabilities: enrichment?.capabilities,
+          discovery: {
+            source: 'google-cloud-publisher',
+            availability: 'unknown',
+            refreshedAt,
+            stale: false,
+            version: model.versionId,
+            apiMethods: enrichment ? ['generateContent'] : undefined,
+            supportedOperations: enrichment
+              ? ['image-generation', 'image-edit']
+              : undefined,
+            executableOperations: enrichment
+              ? ['image-generation', 'image-edit']
+              : [],
+            inputModalities: enrichment
+              ? ['text', 'image', 'video']
+              : undefined,
+            outputModalities: enrichment ? ['text', 'image'] : undefined,
+          },
+        });
+      }
+      pageToken = payload.nextPageToken;
+      if (pageToken && (tokens.has(pageToken) || tokens.size >= 49)) {
+        throw new Error(
+          'Google Cloud publisher model pagination did not complete.',
+        );
+      }
+      if (pageToken) tokens.add(pageToken);
+    } while (pageToken);
+    return [...models.values()];
   }
 
   postGenerateContent(
@@ -31,6 +180,56 @@ export class GoogleImageApiClient {
     model: string,
     body: unknown,
   ): Promise<Response> {
+    const cloud = resolveGoogleCloudAccess(context);
+    if ((model === NANO_BANANA_3) !== Boolean(cloud)) {
+      throw new ProviderHttpError(
+        'Nano Banana 3 requires a Google Cloud global OAuth credential. Other image models use Gemini Developer API credentials.',
+        400,
+      );
+    }
+    if (cloud) {
+      const request = body as {
+        contents?: Array<{
+          parts?: Array<{ fileData?: { fileUri?: string } }>;
+        }>;
+        outputConfig?: { outputUriPrefix?: string };
+      };
+      const locations = (request.contents ?? []).flatMap((content) =>
+        (content.parts ?? []).flatMap((part) =>
+          part.fileData?.fileUri ? [part.fileData.fileUri] : [],
+        ),
+      );
+      if (request.outputConfig?.outputUriPrefix)
+        locations.push(request.outputConfig.outputUriPrefix);
+      if (
+        locations.some(
+          (location) =>
+            !cloud.storagePrefixes.some((prefix) =>
+              location.startsWith(prefix),
+            ),
+        )
+      ) {
+        throw new ProviderHttpError(
+          'The Cloud Storage location is outside this credential’s allowed prefixes.',
+          400,
+        );
+      }
+      return fetch(
+        `${cloud.baseUrl}/publishers/google/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'content-type': 'application/json', ...cloud.headers },
+          body: JSON.stringify(body),
+          signal: context.signal
+            ? AbortSignal.any([
+                context.signal,
+                AbortSignal.timeout(Math.max(300_000, this.requestTimeoutMs)),
+              ])
+            : AbortSignal.timeout(Math.max(300_000, this.requestTimeoutMs)),
+        },
+      );
+    }
     return this.fetchWithTimeout(
       `${this.resolveNativeBaseUrl(context)}/models/${encodeURIComponent(model)}:generateContent`,
       {
@@ -76,21 +275,6 @@ export class GoogleImageApiClient {
     return this.nativeBaseUrl;
   }
 
-  private resolveOpenAiHeaders(
-    context: ProviderExecutionContext,
-  ): Record<string, string> {
-    const providerAccess = context.providerAccess ?? {};
-    const headers = {
-      ...providerAccess.headers,
-    };
-
-    if (providerAccess.apiKey && !headers.authorization) {
-      headers.authorization = `Bearer ${providerAccess.apiKey}`;
-    }
-
-    return headers;
-  }
-
   private resolveNativeHeaders(
     context: ProviderExecutionContext,
   ): Record<string, string> {
@@ -130,7 +314,9 @@ export class GoogleImageApiClient {
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new Error(`Google Gemini request timed out after ${timeoutMs} ms.`);
+        throw new Error(
+          `Google Gemini request timed out after ${timeoutMs} ms.`,
+        );
       }
 
       throw error;

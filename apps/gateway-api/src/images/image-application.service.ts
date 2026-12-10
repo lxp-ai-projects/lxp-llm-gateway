@@ -129,6 +129,7 @@ export class ImageApplicationService {
         const catalog = await provider.listImageCatalog({
           requestId: crypto.randomUUID(),
           userId: authContext.userId,
+          tenantId: authContext.activeTenantId,
           providerAccess,
         });
 
@@ -237,6 +238,7 @@ export class ImageApplicationService {
           requestId,
           userId: authContext.userId,
           providerAccess,
+          metadata: { credentialScopeUsed },
         },
       );
       const latencyMs = Date.now() - startedAt.getTime();
@@ -405,6 +407,7 @@ export class ImageApplicationService {
           requestId,
           userId: authContext.userId,
           providerAccess,
+          metadata: { credentialScopeUsed },
         },
       );
       const latencyMs = Date.now() - startedAt.getTime();
@@ -851,6 +854,10 @@ export class ImageApplicationService {
 
       const images: GatewayGeneratedImage[] = [];
       for (const [index, image] of providerResponse.images.entries()) {
+        if (image.storageUri) {
+          images.push(image);
+          continue;
+        }
         const storedAsset = await this.persistGeneratedAsset(
           imageAssetRepository,
           tenantId,

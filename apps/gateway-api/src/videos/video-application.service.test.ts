@@ -332,6 +332,8 @@ class FakeGatewayTelemetryService {
 
   async recordVideoSuccess(): Promise<void> {}
 
+  async recordVideoCompletion(): Promise<void> {}
+
   async recordVideoFailure(): Promise<void> {}
 }
 

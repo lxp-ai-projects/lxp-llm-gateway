@@ -16,6 +16,10 @@ The repository must provide:
 
 ## Delivery Philosophy
 
+The current xAI and Google adapters support credential-scoped discovery and
+native media workflows. See [the multimodal API guide](api/multimodal-providers.md)
+for implemented capabilities and limits.
+
 The initial implementation must be intentionally minimal.
 
 It should:

@@ -8,6 +8,8 @@ import {
   getGoogleImageDefaultModelId,
   getGoogleImageModelDescriptor,
 } from './catalog.js';
+import { NANO_BANANA_3 } from '../cloud-access.js';
+import { isNanoBanana3CustomSize } from './nano-banana-3-options.js';
 
 export function resolveGoogleImageModelDescriptor(
   modelId?: string,
@@ -110,6 +112,7 @@ function assertAllowedResolution(
   }
 
   const supportedResolutions = model.capabilities.supportedImageResolutions ?? [];
+  if (model.id === NANO_BANANA_3 && isNanoBanana3CustomSize(resolution)) return;
   if (!supportedResolutions.some((entry) => entry.value === resolution)) {
     throw new Error(
       `Google image model ${model.id} does not support resolution ${resolution}.`,

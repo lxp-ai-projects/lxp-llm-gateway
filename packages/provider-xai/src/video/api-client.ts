@@ -1,5 +1,7 @@
 import {
   validatePublicHttpsImageUrl,
+  parseDataUrlReference,
+  ProviderHttpError,
   type ProviderExecutionContext,
 } from '@lxp/provider-sdk';
 
@@ -27,29 +29,6 @@ export class XAiVideoApiClient {
       hostname: string,
     ) => Promise<Array<{ address: string; family: number }>>,
   ) {}
-
-  async listModelIds(context: ProviderExecutionContext): Promise<string[]> {
-    const response = await this.fetchWithTimeout(
-      `${this.resolveBaseUrl(context)}/models`,
-      {
-        headers: this.resolveHeaders(context),
-      },
-      this.requestTimeoutMs,
-    );
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `xAI model listing failed with status ${response.status}: ${errorText}`,
-      );
-    }
-
-    const payload = (await response.json()) as {
-      data?: Array<{ id: string }>;
-    };
-
-    return (payload.data ?? []).map((model) => model.id);
-  }
 
   submitGeneration(context: ProviderExecutionContext, body: unknown) {
     return this.postJson(context, '/videos/generations', body);
@@ -80,9 +59,25 @@ export class XAiVideoApiClient {
       validatedUrl,
       {
         method: 'GET',
+        redirect: 'error',
+        signal: context.signal,
       },
       this.requestTimeoutMs,
     );
+  }
+
+  async validateVideoInput(value: string) {
+    try {
+      if (value.startsWith('data:')) {
+        const { mimeType, dataBase64 } = parseDataUrlReference(value);
+        if (!['image/png', 'image/jpeg', 'image/webp', 'video/mp4'].includes(mimeType) ||
+          dataBase64.length > 16 * 1024 * 1024) throw new Error('Invalid inline media.');
+        return;
+      }
+      await validatePublicHttpsImageUrl(value, { lookupHostname: this.lookupHostname });
+    } catch {
+      throw new ProviderHttpError('xAI video input requires a public HTTPS URL or a supported bounded data URL.', 400);
+    }
   }
 
   private postJson(
@@ -94,6 +89,8 @@ export class XAiVideoApiClient {
       `${this.resolveBaseUrl(context)}${path}`,
       {
         method: 'POST',
+        redirect: 'error',
+        signal: context.signal,
         headers: {
           'content-type': 'application/json',
           ...this.resolveHeaders(context),
@@ -148,22 +145,18 @@ export class XAiVideoApiClient {
       return fetch(url, init);
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
+    const timeout = AbortSignal.timeout(timeoutMs);
     try {
       return await fetch(url, {
         ...init,
-        signal: controller.signal,
+        signal: init.signal ? AbortSignal.any([timeout, init.signal]) : timeout,
       });
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new Error(`xAI request timed out after ${timeoutMs} ms.`);
+      if (timeout.aborted) {
+        throw new ProviderHttpError(`xAI request timed out after ${timeoutMs} ms.`, 504);
       }
 
       throw error;
-    } finally {
-      clearTimeout(timeoutId);
     }
   }
 }
