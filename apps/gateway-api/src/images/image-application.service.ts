@@ -120,17 +120,16 @@ export class ImageApplicationService {
       }
 
       try {
-        const providerAccess =
+        const { providerAccess, credentialScopeUsed } =
           await this.providerCredentialService
-            .resolveProviderAccess(authContext, provider.providerId)
-            .catch(() => ({
-              headers: {},
-            }));
+            .resolveProviderAccessWithSource(authContext, provider.providerId)
+            .catch(() => ({ providerAccess: { headers: {} }, credentialScopeUsed: undefined }));
         const catalog = await provider.listImageCatalog({
           requestId: crypto.randomUUID(),
           userId: authContext.userId,
           tenantId: authContext.activeTenantId,
           providerAccess,
+          metadata: { credentialScopeUsed },
         });
 
         const filteredProvider =

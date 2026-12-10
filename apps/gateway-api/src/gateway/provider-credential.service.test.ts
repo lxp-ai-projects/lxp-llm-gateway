@@ -288,6 +288,30 @@ test('ProviderCredentialService excludes user overrides for a service principal'
   assert.equal(resolved.providerAccess.apiKey, 'tenant-secret-token');
 });
 
+test('ProviderCredentialService permits only official HTTPS destinations for stored xAI and Google credentials', async () => {
+  const context = { activeTenantId: 'tenant-1', userId: null, emailHash: null };
+  for (const [providerId, officialBase] of [
+    ['xai', 'https://api.x.ai/v1'],
+    ['google', 'https://aiplatform.googleapis.com/v1/projects/test-project/locations/global'],
+  ] as const) {
+    const forDestination = (baseUrl: string) => createService({
+      tenants: [{ id: 'tenant-1', status: 'active' }],
+      providers: [{ id: 'provider-1', providerId, status: 'active' }],
+      credentials: [{
+        id: 'credential-1', tenantId: 'tenant-1', userId: null, providerId: 'provider-1',
+        scope: 'tenant', isActive: true, encryptedSecret: 'fixture', iv: 'iv', authTag: 'tag', keyVersion: 1,
+      }],
+      decryptResult: JSON.stringify({ apiKey: 'fixture-token', baseUrl }),
+    });
+    await assert.rejects(
+      forDestination('https://unapproved.example/v1').resolveProviderAccessWithSource(context, providerId),
+      /official HTTPS provider endpoint/,
+    );
+    const resolved = await forDestination(officialBase).resolveProviderAccessWithSource(context, providerId);
+    assert.equal(resolved.providerAccess.baseUrl, officialBase);
+  }
+});
+
 test('ProviderCredentialService fails closed when a service principal only has a user credential', async () => {
   const service = createService({
     users: [{ id: 'user-1', emailHash: 'hash-1', status: 'active' }],

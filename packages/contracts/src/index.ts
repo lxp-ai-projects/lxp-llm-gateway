@@ -226,6 +226,7 @@ export interface GatewayImageModeCapabilityOptions {
   supportedImageResolutions?: Array<{
     value: string;
     label: string;
+    requiresExternalStorage?: boolean;
   }>;
   supportedImageOutputFormats?: Array<{
     value: string;
@@ -304,6 +305,7 @@ export interface GatewayImageCatalogModel {
     supportedImageResolutions?: Array<{
       value: string;
       label: string;
+      requiresExternalStorage?: boolean;
     }>;
     supportedImageOutputFormats?: Array<{
       value: string;

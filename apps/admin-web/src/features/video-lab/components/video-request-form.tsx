@@ -50,7 +50,9 @@ export function VideoRequestForm({
   const isSmallViewport = useMediaQuery('(max-width: 48em)');
   const capabilities = videoLab.capabilities;
   const family = videoLab.family;
-  const aspectRatios = capabilities?.supportedVideoAspectRatios ?? [];
+  const aspectRatios = capabilities?.singleImageInheritsAspectRatio && videoLab.references.length === 1
+    ? []
+    : capabilities?.supportedVideoAspectRatios ?? [];
   const resolutions = capabilities?.supportedVideoResolutions ?? [];
   const sizes = capabilities?.supportedVideoSizes ?? [];
   const durations = capabilities?.supportedVideoDurations ?? [];

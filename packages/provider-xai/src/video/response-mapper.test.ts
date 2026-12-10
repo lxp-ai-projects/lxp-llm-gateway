@@ -49,3 +49,9 @@ test('mapXAiVideoStatus maps xAI states conservatively', () => {
   assert.equal(mapXAiVideoStatus('expired'), 'failed');
   assert.equal(mapXAiVideoStatus('unknown'), 'queued');
 });
+
+test('mapXAiVideoJob rejects a completed response without downloadable media', () => {
+  const result = mapXAiVideoJob('grok-imagine-video-1.5', context, { status: 'done' });
+  assert.equal(result.status, 'failed');
+  assert.equal(result.providerMetadata?.upstreamStatus, 'done');
+});

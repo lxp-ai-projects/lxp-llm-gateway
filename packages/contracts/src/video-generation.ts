@@ -122,6 +122,7 @@ export interface GatewayVideoCatalogModel {
     }>;
     supportedVideoFrameTypes?: Array<'first_frame' | 'last_frame'>;
     supportsVideoReferenceImages?: boolean;
+    singleImageInheritsAspectRatio?: boolean;
     supportsVideoAudioGeneration?: boolean;
     allowedVideoProviderParameters?: string[];
     maxGeneratedVideosPerRequest?: number;

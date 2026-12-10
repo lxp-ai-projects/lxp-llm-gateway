@@ -171,6 +171,7 @@ export class ProviderCredentialService {
         );
       }
 
+      this.assertStoredProviderDestination(providerId, tenantCredentialAccess);
       return {
         providerAccess: tenantCredentialAccess,
         credentialScopeUsed: 'tenant',
@@ -191,7 +192,31 @@ export class ProviderCredentialService {
       );
     }
 
+    if (resolvedProviderAccess.credentialScopeUsed !== 'platform') {
+      this.assertStoredProviderDestination(providerId, resolvedProviderAccess.providerAccess);
+    }
     return resolvedProviderAccess;
+  }
+
+  private assertStoredProviderDestination(providerId: ProviderId, access: ProviderAccessConfig): void {
+    if (providerId !== 'xai' && providerId !== 'google') return;
+    const hosts = providerId === 'xai'
+      ? ['api.x.ai']
+      : ['generativelanguage.googleapis.com', 'aiplatform.googleapis.com'];
+    const endpoints = [
+      access.baseUrl,
+      ...Object.entries(access.headers ?? {})
+        .filter(([name]) => name.toLowerCase() === 'x-google-native-base-url')
+        .map(([, value]) => value),
+    ];
+    for (const endpoint of endpoints) {
+      if (!endpoint) continue;
+      const url = URL.canParse(endpoint) ? new URL(endpoint) : undefined;
+      if (!url || url.protocol !== 'https:' || url.port || url.username || url.password ||
+        url.search || url.hash || !hosts.includes(url.hostname)) {
+        throw new BadRequestException(`Stored ${providerId} credentials require an official HTTPS provider endpoint.`);
+      }
+    }
   }
 
   private decryptProviderAccess(

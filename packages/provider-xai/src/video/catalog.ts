@@ -29,6 +29,7 @@ const XAI_VIDEO_MODEL_DESCRIPTORS: VideoModelDescriptor[] = [
       supportsStreaming: false,
       supportsVideoGeneration: true,
       supportsVideoReferenceImages: true,
+      singleImageInheritsAspectRatio: true,
       supportsVideoAudioGeneration: true,
       supportedVideoResolutions: [
         { value: '480p', label: '480p' },
@@ -59,6 +60,7 @@ const XAI_VIDEO_MODEL_DESCRIPTORS: VideoModelDescriptor[] = [
       supportsStreaming: false,
       supportsVideoGeneration: true,
       supportsVideoReferenceImages: true,
+      singleImageInheritsAspectRatio: true,
       supportsVideoAudioGeneration: true,
       supportedVideoFrameTypes:
         id === XAI_VIDEO_15 ? ['first_frame', 'last_frame'] : [],

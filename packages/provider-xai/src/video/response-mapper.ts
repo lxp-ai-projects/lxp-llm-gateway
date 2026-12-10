@@ -39,7 +39,10 @@ export function mapXAiVideoJob(
 ): GatewayVideoGenerationJob {
   const contentUrl = payload.video?.url;
   const durationSeconds = payload.video?.duration;
-  const status = mapXAiVideoStatus(payload.status);
+  const hasOutput = typeof contentUrl === 'string' && contentUrl.trim().length > 0;
+  const status = payload.status === 'done' && !hasOutput
+    ? 'failed'
+    : mapXAiVideoStatus(payload.status);
 
   return {
     id: payload.request_id ?? context.requestId,
@@ -51,7 +54,8 @@ export function mapXAiVideoJob(
     createdAt: new Date().toISOString(),
     completedAt: status === 'succeeded' ? new Date().toISOString() : undefined,
     error: payload.status === 'expired' ? 'The xAI video request expired.'
-      : payload.status === 'failed' ? 'xAI video generation failed.' : undefined,
+      : payload.status === 'failed' ? 'xAI video generation failed.'
+        : payload.status === 'done' && !hasOutput ? 'xAI finished without a downloadable video.' : undefined,
     outputs:
       typeof contentUrl === 'string' && contentUrl.trim().length > 0
         ? [

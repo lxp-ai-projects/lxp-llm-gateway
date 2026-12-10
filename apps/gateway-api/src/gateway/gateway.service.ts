@@ -95,8 +95,8 @@ export class GatewayService {
     }
 
     try {
-      const providerAccess =
-        await this.providerCredentialService.resolveProviderAccess(
+      const { providerAccess, credentialScopeUsed } =
+        await this.providerCredentialService.resolveProviderAccessWithSource(
           authContext,
           provider.providerId,
         );
@@ -106,7 +106,7 @@ export class GatewayService {
         userId: authContext.userId,
         tenantId: authContext.activeTenantId,
         providerAccess,
-        metadata: { refreshDiscovery: query.refresh === 'true' },
+        metadata: { refreshDiscovery: query.refresh === 'true', credentialScopeUsed },
       });
       const models = this.projectReasoningCapabilities(
         provider.providerId,
@@ -260,6 +260,7 @@ export class GatewayService {
               userId: this.providerPrincipalId(authContext),
               tenantId: authContext.activeTenantId,
               providerAccess,
+              metadata: { credentialScopeUsed },
               signal,
             }),
           );
@@ -544,6 +545,7 @@ export class GatewayService {
               userId: this.providerPrincipalId(authContext),
               tenantId: authContext.activeTenantId,
               providerAccess,
+              metadata: { credentialScopeUsed },
             }),
           );
           effectiveCapability = models.find((entry) => entry.id === model)

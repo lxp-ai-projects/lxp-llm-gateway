@@ -96,7 +96,7 @@ function assertAllowedResponseFormat(
   }
 
   const supportedFormats = model.capabilities.supportedImageResponseFormats ?? [];
-  if (!supportedFormats.includes(responseFormat)) {
+  if (!supportedFormats.includes(responseFormat) && !(model.id === NANO_BANANA_3 && responseFormat === 'url')) {
     throw new Error(
       `Google image model ${model.id} does not support response format ${responseFormat}.`,
     );

@@ -8,6 +8,8 @@ xAI uses its general, language, image, and video lists. Google Developer API use
 
 `MODEL_DISCOVERY_TTL_MS` defaults to `900000`. Snapshots isolate tenant, principal, endpoint and credentials. Each adapter bounds simultaneous refreshes. Use the returned `stale` and `availability` fields to distinguish a prior snapshot from fresh visibility.
 
+A discovery request evicts its snapshot when a refresh receives HTTP 401 or 403. Credential rotation selects a new cache key. A successful cached listing can outlive the upstream token until the next refresh. The catalog is advisory and requests still pass through the gateway's execution policies and upstream authorization. The dedicated image and video catalogs show adapter-supported controls. Use the general model API for discovery freshness and supported versus executable operations. Newly listed xAI language models can use the existing chat adapter. Newly listed media models need supported execution constraints before the gateway enables their media routes.
+
 When tenant policy sets a duration or resolution cap, supply the corresponding
 parameter explicitly. Operations with provider-determined dimensions or
 duration require a policy that permits those unknown dimensions.
@@ -38,9 +40,13 @@ Store a normal xAI API token through the existing BYOK credential flow. Submit t
 
 Use the normalized `frameImages` field for first or last frame inputs and `providerOptions.xai.keyframes` for `{imageUrl, timestampSeconds}` entries. Use `providerOptions.xai.presetVoiceIds` for preset voices, and `providerOptions.xai.videoUrl` for legacy editing or extension. User-supplied audio files require separate upstream partner access and are outside the current gateway contract. Upstream expiration appears as a failed gateway job with the provider status preserved. Upstream media URLs are temporary.
 
+Single-image generation inherits the input aspect ratio. Video Lab omits that control for a single xAI reference. Use the API for advanced conditioning, preset voices, editing and extension. If a submission has an ambiguous outcome, use the same idempotency key to retrieve the original gateway record and check provider history before submitting again. Jobs with a recorded provider request ID resume polling when read. Jobs without one require manual reconciliation.
+
 ## Google Cloud
 
 For legacy Gemini Developer API usage, continue storing the Gemini API key as the Google token. For Nano Banana 3, store a Google Cloud OAuth access token for the selected user or tenant credential. Set that credential's base URL to `https://aiplatform.googleapis.com/v1/projects/PROJECT_ID/locations/global`. The credential principal needs Gemini platform inference access and the applicable Cloud Storage permissions. Refresh the stored access token through your credential provisioning process before it expires. Runtime ADC and OAuth refresh are outside the current integration.
+
+The resolved Google credential selects one API environment for the request. Switch the effective credential to move between Developer API models such as the existing Nano Banana Pro integration and Nano Banana 3. Google Cloud HTTP 401 requires credential replacement. HTTP 403 may indicate model or bucket permission. Stored xAI and Google BYOK destinations require official HTTPS provider hosts.
 
 Use `POST /api/v1/images/generations` or `POST /api/v1/images/edits` with the model `gemini-nano-banana-3`. The edits route accepts existing image references. Optional `providerOptions.google` fields select a Cloud Storage mask, base image index, video input, direct upsampling, editable SVG, or output destination. 4K, 8K, and SVG output require a Cloud Storage prefix in this gateway. Set the credential API's `googleCloudStoragePrefixes` field to the approved prefixes, for example `["gs://example-creative-assets/renders/"]`. The response returns a `storageUri` per stored image. The caller uses its own Google Cloud permissions to read those objects.
 
@@ -59,5 +65,7 @@ Use `POST /api/v1/images/generations` or `POST /api/v1/images/edits` with the mo
 ```
 
 Custom size strings such as `1536x768` are exclusive with `aspectRatio`. Masks pin the output dimensions to the base image. Use `task: "UPSCALE"` with image inputs and a 2K, 4K, or 8K target, or `task: "SVG_LAYERING"` with Cloud Storage delivery. The upstream call uses native GenerateContent. Stateful Interactions workflows and raster layer decomposition are pending.
+
+Image Lab offers inline delivery. Cloud Storage results are returned as references to the API caller and the gateway image history does not materialize them as downloadable assets. Use the API for storage-backed 4K, 8K, and SVG workflows and keep the returned references. See the [follow-up roadmap](../delivery/multimodal-provider-follow-up.md) for the remaining authentication and editing capabilities.
 
 Provider references are the [xAI video overview](https://docs.grok.com/developers/model-capabilities/video/overview), [xAI discovery reference](https://docs.grok.com/developers/rest-api-reference/inference/models), [Google model discovery](https://ai.google.dev/api/models), and [Nano Banana 3 developer guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-nano-banana-3).

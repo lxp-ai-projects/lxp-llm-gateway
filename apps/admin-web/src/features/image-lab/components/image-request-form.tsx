@@ -71,7 +71,7 @@ export function ImageRequestForm({
   const capabilities = imageLab.selectedCapabilities;
   const aspectRatios = capabilities?.supportedImageAspectRatios ?? [];
   const responseFormats = capabilities?.supportedImageResponseFormats ?? [];
-  const resolutions = capabilities?.supportedImageResolutions ?? [];
+  const resolutions = capabilities?.supportedImageResolutions?.filter((option) => !option.requiresExternalStorage) ?? [];
   const backgrounds = capabilities?.supportedImageBackgrounds ?? [];
   const qualities = capabilities?.supportedImageQualities ?? [];
   const moderations = capabilities?.supportedImageModerations ?? [];

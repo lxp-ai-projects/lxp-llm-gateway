@@ -175,7 +175,7 @@ export class GoogleImageApiClient {
     return [...models.values()];
   }
 
-  postGenerateContent(
+  async postGenerateContent(
     context: ProviderExecutionContext,
     model: string,
     body: unknown,
@@ -214,7 +214,7 @@ export class GoogleImageApiClient {
           400,
         );
       }
-      return fetch(
+      const response = await fetch(
         `${cloud.baseUrl}/publishers/google/models/${model}:generateContent`,
         {
           method: 'POST',
@@ -229,11 +229,22 @@ export class GoogleImageApiClient {
             : AbortSignal.timeout(Math.max(300_000, this.requestTimeoutMs)),
         },
       );
+      if (!response.ok) {
+        await response.body?.cancel();
+        const message = response.status === 401
+          ? 'Google Cloud rejected the OAuth access token. Update the selected credential.'
+          : response.status === 403
+            ? 'Google Cloud denied model or Cloud Storage access for this credential.'
+            : `Google Cloud image request returned HTTP ${response.status}.`;
+        throw new ProviderHttpError(message, response.status);
+      }
+      return response;
     }
     return this.fetchWithTimeout(
       `${this.resolveNativeBaseUrl(context)}/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
+        redirect: 'error',
         headers: {
           'content-type': 'application/json',
           ...this.resolveNativeHeaders(context),

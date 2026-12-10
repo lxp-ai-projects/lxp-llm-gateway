@@ -55,11 +55,15 @@ GOOGLE_IMAGE_MODEL_MAP.set(NANO_BANANA_3, {
   lifecycleStatus: 'active',
   capabilities: {
     ...nanoBanana3Capabilities,
+    supportedImageResolutions: nanoBanana3Capabilities.supportedImageResolutions.map((option) =>
+      option.value === '4K' || option.value === '8K'
+        ? { ...option, requiresExternalStorage: true }
+        : option,
+    ),
     supportedImageAspectRatios: [
       ...nanoBanana3Capabilities.supportedImageAspectRatios,
       ...['1:4', '4:1', '1:8', '8:1'].map((value) => ({ value, label: value })),
     ],
-    supportedImageResponseFormats: ['b64_json', 'url'],
   },
 });
 
