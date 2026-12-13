@@ -30,6 +30,8 @@ const XAI_VIDEO_MODEL_DESCRIPTORS: VideoModelDescriptor[] = [
       supportsVideoGeneration: true,
       supportsVideoReferenceImages: true,
       singleImageInheritsAspectRatio: true,
+      multiImageLimits: { resolutions: ['480p', '720p'], maxDurationSeconds: 10 },
+      supportedVideoAspectRatios: XAI_VIDEO_ASPECT_RATIOS.map((value) => ({ value, label: value })),
       supportsVideoAudioGeneration: true,
       supportedVideoResolutions: [
         { value: '480p', label: '480p' },
@@ -62,6 +64,9 @@ const XAI_VIDEO_MODEL_DESCRIPTORS: VideoModelDescriptor[] = [
       supportsVideoReferenceImages: true,
       singleImageInheritsAspectRatio: true,
       supportsVideoAudioGeneration: true,
+      multiImageLimits: id === XAI_VIDEO_15
+        ? { resolutions: ['480p', '720p'], maxDurationSeconds: 15 }
+        : undefined,
       supportedVideoFrameTypes:
         id === XAI_VIDEO_15 ? ['first_frame', 'last_frame'] : [],
       supportedVideoResolutions: [

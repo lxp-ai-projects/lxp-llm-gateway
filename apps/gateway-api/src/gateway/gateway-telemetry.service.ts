@@ -458,64 +458,59 @@ export class GatewayTelemetryService {
     promptLength: number;
     credentialScopeUsed: UsageEventCredentialScopeUsed;
     job: GatewayVideoGenerationJob;
-  }): Promise<void> {
-    await this.tenantRlsService.withTenantContext(
-      params.authContext.activeTenantId,
-      async (manager) => {
-        await manager.getRepository(AuditLogEntity).save({
-          tenantId: params.authContext.activeTenantId,
-          userId: params.authContext.userId,
-          userUuid: params.authContext.userUuid,
-          requestId: params.requestId,
-          route: params.route,
-          action: 'video_generation_submit',
-          providerId: params.providerId,
-          model: params.model,
-          identitySource: params.authContext.identitySource,
-          integrationClientId: params.authContext.integrationClientId ?? null,
-          apiKeyId: params.authContext.integrationClientKeyId ?? null,
-          status: 'success',
-          messageCount: 1,
-          messageCharacters: params.promptLength,
-          latencyMs: params.latencyMs,
-          errorCode: null,
-          errorMessage: null,
-          metadata: {
-            status: params.job.status,
-            outputCount: params.job.outputs.length,
-          },
-        } satisfies Partial<AuditLogEntity>);
-
-        await this.writeUsageEvent(
-          {
-            tenantId: params.authContext.activeTenantId,
-            userId: params.authContext.userId,
-            userUuid: params.authContext.userUuid,
-            requestId: params.requestId,
-            operation: 'video_generation_submit',
-            capability: 'video',
-            providerId: params.providerId,
-            model: params.model,
-            identitySource: params.authContext.identitySource,
-            integrationClientId: params.authContext.integrationClientId ?? null,
-            apiKeyId: params.authContext.integrationClientKeyId ?? null,
-            credentialScopeUsed: params.credentialScopeUsed,
-            status: 'success',
-            errorCode: null,
-            promptTokens: null,
-            completionTokens: null,
-            totalTokens: null,
-            reasoningTokens: null,
-            imageCount: null,
-            costEstimateUsd: this.extractVideoCostEstimateUsd(
-              params.job.providerMetadata,
-            ),
-            latencyMs: params.latencyMs,
-            metadata: params.job.providerMetadata ?? null,
-          },
-          manager,
-        );
+  }, manager: EntityManager): Promise<void> {
+    await manager.getRepository(AuditLogEntity).save({
+      tenantId: params.authContext.activeTenantId,
+      userId: params.authContext.userId,
+      userUuid: params.authContext.userUuid,
+      requestId: params.requestId,
+      route: params.route,
+      action: 'video_generation_submit',
+      providerId: params.providerId,
+      model: params.model,
+      identitySource: params.authContext.identitySource,
+      integrationClientId: params.authContext.integrationClientId ?? null,
+      apiKeyId: params.authContext.integrationClientKeyId ?? null,
+      status: 'success',
+      messageCount: 1,
+      messageCharacters: params.promptLength,
+      latencyMs: params.latencyMs,
+      errorCode: null,
+      errorMessage: null,
+      metadata: {
+        status: params.job.status,
+        outputCount: params.job.outputs.length,
       },
+    } satisfies Partial<AuditLogEntity>);
+
+    await this.writeUsageEvent(
+      {
+        tenantId: params.authContext.activeTenantId,
+        userId: params.authContext.userId,
+        userUuid: params.authContext.userUuid,
+        requestId: params.requestId,
+        operation: 'video_generation_submit',
+        capability: 'video',
+        providerId: params.providerId,
+        model: params.model,
+        identitySource: params.authContext.identitySource,
+        integrationClientId: params.authContext.integrationClientId ?? null,
+        apiKeyId: params.authContext.integrationClientKeyId ?? null,
+        credentialScopeUsed: params.credentialScopeUsed,
+        status: 'success',
+        errorCode: null,
+        promptTokens: null,
+        completionTokens: null,
+        totalTokens: null,
+        reasoningTokens: null,
+        imageCount: null,
+        costEstimateUsd: this.extractVideoCostEstimateUsd(
+          params.job.providerMetadata,
+        ),
+        latencyMs: params.latencyMs,
+        metadata: params.job.providerMetadata ?? null,
+      },
+      manager,
     );
   }
 
@@ -527,7 +522,7 @@ export class GatewayTelemetryService {
   ): Promise<void> {
     const repository = manager.getRepository(UsageEventEntity);
     const existing = await repository.findOne({ where: { tenantId, requestId } });
-    if (!existing) return;
+    if (!existing) throw new Error('Video usage reservation missing.');
 
     const durations = job.outputs.map((output) => output.durationSeconds);
     const generatedDurationSeconds = durations.length > 0 &&

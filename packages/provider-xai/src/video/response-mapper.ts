@@ -40,7 +40,8 @@ export function mapXAiVideoJob(
   const contentUrl = payload.video?.url;
   const durationSeconds = payload.video?.duration;
   const hasOutput = typeof contentUrl === 'string' && contentUrl.trim().length > 0;
-  const status = payload.status === 'done' && !hasOutput
+  const blocked = payload.video?.respect_moderation === false;
+  const status = blocked || (payload.status === 'done' && !hasOutput)
     ? 'failed'
     : mapXAiVideoStatus(payload.status);
 
@@ -53,11 +54,12 @@ export function mapXAiVideoJob(
     status,
     createdAt: new Date().toISOString(),
     completedAt: status === 'succeeded' ? new Date().toISOString() : undefined,
-    error: payload.status === 'expired' ? 'The xAI video request expired.'
+    error: blocked ? 'xAI withheld the video for moderation.'
+      : payload.status === 'expired' ? 'The xAI video request expired.'
       : payload.status === 'failed' ? 'xAI video generation failed.'
         : payload.status === 'done' && !hasOutput ? 'xAI finished without a downloadable video.' : undefined,
     outputs:
-      typeof contentUrl === 'string' && contentUrl.trim().length > 0
+      status === 'succeeded' && hasOutput
         ? [
             {
               contentUrl,

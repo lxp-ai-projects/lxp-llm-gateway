@@ -742,3 +742,35 @@ test('XaiProviderAdapter rejects private or local remote image targets before ca
     /cannot resolve to private or local IP ranges/,
   );
 });
+
+test('xAI status deadlines include JSON body reads and preserve caller cancellation', async (t) => {
+  const adapter = new XaiProviderAdapterTestDouble();
+  const context = { requestId: 'test', userId: 'user', providerAccess: {} };
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.equal(init.redirect, 'error');
+    return new Response(new ReadableStream({
+      start(controller) { controller.error(new DOMException('deadline', 'TimeoutError')); },
+    }));
+  });
+  await assert.rejects(adapter.getVideoGenerationJob('id', context), { upstreamStatus: 504 });
+  const signal = AbortSignal.abort(new Error('caller cancelled'));
+  await assert.rejects(adapter.getVideoGenerationJob('id', { ...context, signal }), /caller cancelled/);
+});
+
+test('xAI ignores malformed discovery snapshots and does not cache invalid modality fields', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    Response.json(String(url).endsWith('/models') ? { data: [] } :
+      { models: [{ id: 'broken', input_modalities: {} }] }));
+  const adapter = new XaiProviderAdapterTestDouble();
+  await assert.rejects(adapter.listModels({
+    requestId: 'request', userId: 'user', providerAccess: { apiKey: 'fixture' },
+  }), /Invalid xAI model listing/);
+});
+
+test('xAI inline video and image inputs require the correct media type and valid base64', async () => {
+  const api = new XAiVideoApiClient('https://api.x.ai/v1', 1000, async () => []);
+  await assert.rejects(api.validateVideoInput('data:video/mp4;base64,YQ==', 'image'));
+  await assert.rejects(api.validateVideoInput('data:image/png;base64,YQ==', 'video'));
+  await assert.rejects(api.validateVideoInput('data:image/png;base64,?!', 'image'));
+  await api.validateVideoInput('data:video/mp4;base64,YQ==', 'video');
+});

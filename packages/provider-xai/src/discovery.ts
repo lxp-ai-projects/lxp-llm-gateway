@@ -37,7 +37,10 @@ export async function discoverXAiModels(baseUrl: string, headers: HeadersInit) {
       const entries = category === 'models' ? payload.data : payload.models;
       if (
         !Array.isArray(entries) ||
-        entries.some((entry) => typeof entry?.id !== 'string' || !entry.id)
+        entries.some((entry) => typeof entry?.id !== 'string' || !entry.id.trim() ||
+          [entry.aliases, entry.input_modalities, entry.output_modalities].some((values) =>
+            values !== undefined && (!Array.isArray(values) ||
+              values.some((value) => typeof value !== 'string' || !value.trim()))))
       ) {
         throw new Error('Invalid xAI model listing.');
       }

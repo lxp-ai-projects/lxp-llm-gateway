@@ -196,6 +196,7 @@ export interface VideoModeCapabilityOptions {
   supportedVideoFrameTypes?: VideoFrameType[];
   supportsVideoReferenceImages?: boolean;
   singleImageInheritsAspectRatio?: boolean;
+  multiImageLimits?: { resolutions: string[]; maxDurationSeconds: number };
   supportsVideoAudioGeneration?: boolean;
   allowedVideoProviderParameters?: string[];
   maxGeneratedVideosPerRequest?: number;

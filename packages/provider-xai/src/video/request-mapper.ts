@@ -1,7 +1,6 @@
 ﻿import type { XAiVideoProviderOptions } from '@lxp/contracts';
 import {
   ProviderHttpError,
-  resolveGatewayImageReference,
   type CanonicalVideoGenerationRequest,
 } from '@lxp/provider-sdk';
 import {
@@ -17,7 +16,7 @@ function requireOption(condition: unknown, message: string): asserts condition {
 
 export async function buildXAiVideoGenerationRequest(
   request: CanonicalVideoGenerationRequest,
-  validateInput?: (value: string) => Promise<void>,
+  validateInput?: (value: string, kind: 'image' | 'video') => Promise<void>,
 ) {
   const {
     model,
@@ -95,7 +94,7 @@ export async function buildXAiVideoGenerationRequest(
           duration <= 10),
       'Invalid xAI edit or extension duration.',
     );
-    await validateInput?.(videoUrl);
+    await validateInput?.(videoUrl, 'video');
     return {
       endpoint: mode === 'edit-video' ? '/videos/edits' : '/videos/extensions',
       body: {
@@ -127,6 +126,7 @@ export async function buildXAiVideoGenerationRequest(
     !frames.length ||
       (model === XAI_VIDEO_15 &&
         frames.length <= 2 &&
+        frames.every((frame) => frame.frameType === 'first_frame' || frame.frameType === 'last_frame') &&
         new Set(frames.map((frame) => frame.frameType)).size === frames.length),
     'xAI frame conditioning requires Video 1.5 and distinct frame types.',
   );
@@ -142,16 +142,18 @@ export async function buildXAiVideoGenerationRequest(
     'xAI preset voices require Video 1.5 with audio enabled and at most three voice IDs.',
   );
 
-  const resolveImage = async (
-    image: NonNullable<typeof request.referenceImages>[number],
-  ) => {
-    const resolved = await resolveGatewayImageReference(image, {
-      mode: 'passthrough-url',
-    });
-    return { url: resolved.url };
+  const referenceCount = request.referenceImages?.length || referenceImageUrls?.length || 0;
+  requireOption(
+    referenceCount <= (model === XAI_VIDEO_15 ? 14 : model === XAI_VIDEO_LEGACY ? 7 : 1),
+    'Too many xAI video references for this model.',
+  );
+  const resolveImage = (image: NonNullable<typeof request.referenceImages>[number]) => {
+    requireOption(image && image.type !== 'asset' && typeof image.url === 'string' && image.url.length,
+      'xAI requires a resolved image reference.');
+    return { url: image.url };
   };
   const references = request.referenceImages?.length
-    ? await Promise.all(request.referenceImages.map(resolveImage))
+    ? request.referenceImages.map(resolveImage)
     : (referenceImageUrls ?? []).map((url) => ({ url }));
   const first = frames.find((frame) => frame.frameType === 'first_frame');
   const last = frames.find((frame) => frame.frameType === 'last_frame');
@@ -177,11 +179,6 @@ export async function buildXAiVideoGenerationRequest(
     'xAI reference generation requires at least one reference or pinned frame.',
   );
   requireOption(
-    references.length <=
-      (model === XAI_VIDEO_15 ? 14 : model === XAI_VIDEO_LEGACY ? 7 : 1),
-    'Too many xAI video references for this model.',
-  );
-  requireOption(
     duration === undefined ||
       (Number.isInteger(duration) &&
         duration >= 1 &&
@@ -195,7 +192,7 @@ export async function buildXAiVideoGenerationRequest(
     'Invalid xAI video resolution for this operation.',
   );
   const image = first
-    ? await resolveImage(first.image)
+    ? resolveImage(first.image)
     : referenceMode
       ? undefined
       : references[0];
@@ -214,7 +211,8 @@ export async function buildXAiVideoGenerationRequest(
         keyframes.every(
           (frame) =>
             frame &&
-            typeof frame.imageUrl === 'string' &&
+            typeof frame.imageUrl === 'string' && frame.imageUrl.length > 0 &&
+            Object.keys(frame).every((key) => ['imageUrl', 'timestampSeconds'].includes(key)) &&
             typeof frame.timestampSeconds === 'number' &&
             frame.timestampSeconds > 0 &&
             frame.timestampSeconds < (duration ?? 8),
@@ -225,14 +223,16 @@ export async function buildXAiVideoGenerationRequest(
     'xAI keyframes require Video 1.5 and at most four distinct timestamps inside the clip.',
   );
 
-  const lastFrame = last ? await resolveImage(last.image) : undefined;
+  const lastFrame = last ? resolveImage(last.image) : undefined;
   const inputs = [
     ...references.map((item) => item.url),
     ...(keyframes ?? []).map((frame) => frame.imageUrl),
   ];
   if (image) inputs.push(image.url);
   if (lastFrame) inputs.push(lastFrame.url);
-  if (validateInput) await Promise.all([...new Set(inputs)].map(validateInput));
+  if (validateInput) {
+    await Promise.all([...new Set(inputs)].map((url) => validateInput(url, 'image')));
+  }
 
   return {
     endpoint: '/videos/generations',

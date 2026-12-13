@@ -55,3 +55,14 @@ test('mapXAiVideoJob rejects a completed response without downloadable media', (
   assert.equal(result.status, 'failed');
   assert.equal(result.providerMetadata?.upstreamStatus, 'done');
 });
+
+test('xAI never offers pending, expired or moderation-withheld output for ingestion', () => {
+  for (const status of ['pending', 'expired', 'failed', 'done']) {
+    const job = mapXAiVideoJob('grok-imagine-video-1.5', context, {
+      status, video: { url: 'https://vidgen.x.ai/movie.mp4', respect_moderation: status !== 'done' },
+    });
+    assert.equal(job.status, status === 'pending' ? 'running' : 'failed');
+    assert.equal(job.outputs.length, 0);
+    assert.equal(job.providerMetadata?.upstreamStatus, status);
+  }
+});

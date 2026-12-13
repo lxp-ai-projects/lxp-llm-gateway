@@ -1174,3 +1174,70 @@ test('VideoApplicationService reads back stored application-owned video assets',
   assert.equal(assetContent.data.toString('utf8'), 'video-bytes');
   assert.equal(mediaStorageService.readCalls, 1);
 });
+
+const sampleRequest = {
+  providerId: 'openrouter', model: 'openrouter/kling-v1',
+  prompt: 'test', idempotencyKey: 'same-attempt',
+} as const;
+
+test('replaying a rejected submission preserves HTTP 400 and does not submit again', async () => {
+  const { provider, service } = createVideoService();
+  provider.submitVideoGeneration = async () => {
+    provider.submitCalls++;
+    throw new ProviderHttpError('Invalid video parameters.', 400);
+  };
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(service.submitVideoGeneration(sampleRequest, buildAuthContext()),
+      { status: 400, message: 'Invalid video parameters.' });
+  }
+  assert.equal(provider.submitCalls, 1);
+});
+
+test('polling honors long Retry-After and retries timeouts up to the terminal attempt', async () => {
+  const { service, provider, mediaJobs } = createVideoService();
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  const [row] = await mediaJobs.find();
+  const start = Date.now();
+  provider.getVideoGenerationJob = async () => {
+    provider.pollCalls++;
+    if (provider.pollCalls === 1) throw new ProviderHttpError('Rate limited', 429, { retryAfterMs: 301000 });
+    throw new ProviderHttpError('timeout', 504);
+  };
+  const due = async (pollAttempts: number) => {
+    await mediaJobs.save({ ...row, nextPollAfter: null, pollAttempts });
+    return service.getJob(job.id, buildAuthContext());
+  };
+  assert.equal((await due(0)).status, 'queued');
+  assert.ok((await mediaJobs.find())[0]!.nextPollAfter!.getTime() >= start + 301000);
+  await service.getJob(job.id, buildAuthContext());
+  assert.equal(provider.pollCalls, 1);
+  assert.equal((await due(118)).status, 'queued');
+  assert.equal((await due(119)).status, 'failed');
+  assert.equal((await service.getJob(job.id, buildAuthContext())).status, 'failed');
+  assert.equal(provider.pollCalls, 3);
+  assert.equal(provider.submitCalls, 1);
+});
+
+test('an oversized artifact fails terminally without an asset or repeated download', async () => {
+  const { service, provider, mediaJobs, mediaAssets } = createVideoService();
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  const [row] = await mediaJobs.find();
+  await mediaJobs.save({ ...row, nextPollAfter: null });
+  const chunk = new Uint8Array(1024 * 1024);
+  provider.downloadVideoOutput = async () => {
+    provider.downloadCalls++;
+    return new ReadableStream({ pull(controller) { controller.enqueue(chunk); } });
+  };
+  assert.equal((await service.getJob(job.id, buildAuthContext())).status, 'failed');
+  assert.equal((await service.getJob(job.id, buildAuthContext())).status, 'failed');
+  assert.equal(provider.downloadCalls, 1);
+  assert.equal((await mediaAssets.find()).length, 0);
+});
+
+test('unsupported cancellation preserves the running provider job', async () => {
+  const { service, provider, mediaJobs } = createVideoService();
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  Object.assign(provider, { cancelVideoGeneration: undefined });
+  await assert.rejects(service.cancelJob(job.id, buildAuthContext()), /unavailable/);
+  assert.equal((await mediaJobs.find())[0]?.status, 'queued');
+});

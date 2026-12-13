@@ -38,6 +38,7 @@
     "typeorm": "^0.3.31"
   },
   "scripts": {
+    "test:postgres": "tsx --test --test-timeout=120000 src/videos/video.postgres.test.ts",
     "build": "tsc -p tsconfig.json",
     "coverage": "tsx --test --experimental-test-coverage src/auth/gateway-auth.service.test.ts src/evaluations/evaluation-profile.registry.test.ts src/evaluations/evaluation.service.test.ts src/evaluations/evaluation.controller.test.ts src/integration-client-diagnostics.controller.test.ts src/gateway/gateway.service.test.ts src/gateway/provider-credential.service.test.ts src/gateway/provider-registry.service.test.ts src/gateway/provider-registry-bootstrap.service.test.ts src/images/image-application.service.test.ts src/videos/video-application.service.test.ts src/openai-compatible/openai-compatible.service.test.ts src/persistence/entities/entity-metadata.test.ts",
     "dev": "node ../../scripts/run-with-port.mjs 3001 pnpm exec tsc-watch --project tsconfig.json --onSuccess \"node dist/main.js\"",

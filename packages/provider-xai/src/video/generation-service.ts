@@ -18,8 +18,8 @@ export class XAiVideoGenerationService {
     request: GatewayVideoGenerationRequest,
     context: ProviderExecutionContext,
   ): Promise<GatewayVideoGenerationJob> {
-    const mappedRequest = await buildXAiVideoGenerationRequest(request, (url) =>
-      this.client.validateVideoInput(url),
+    const mappedRequest = await buildXAiVideoGenerationRequest(request, (url, kind) =>
+      this.client.validateVideoInput(url, kind),
     );
     const response =
       mappedRequest.endpoint === '/videos/edits'
@@ -32,9 +32,7 @@ export class XAiVideoGenerationService {
       throw await this.videoError('submission', response);
     }
 
-    const payload = (await response.json()) as Parameters<
-      typeof mapXAiAcceptedVideoJob
-    >[2];
+    const payload = await this.client.readJson<Parameters<typeof mapXAiAcceptedVideoJob>[2]>(response, context);
     return {
       ...mapXAiAcceptedVideoJob(
         request.model ?? 'unknown-model',
@@ -68,9 +66,7 @@ export class XAiVideoGenerationService {
       throw await this.videoError('status lookup', response);
     }
 
-    const payload = (await response.json()) as Parameters<
-      typeof mapXAiVideoJob
-    >[2];
+    const payload = await this.client.readJson<Parameters<typeof mapXAiVideoJob>[2]>(response, context);
     return {
       ...mapXAiVideoJob(requestedModel, context, {
         ...payload,
@@ -110,11 +106,25 @@ export class XAiVideoGenerationService {
       throw new Error('xAI video download did not include an MP4 body.');
     }
 
-    return response.body;
+    const reader = response.body.getReader();
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const next = await reader.read();
+          if (next.done) controller.close();
+          else controller.enqueue(next.value);
+        } catch (error) {
+          context.signal?.throwIfAborted();
+          throw new ProviderHttpError('xAI video download interrupted.',
+            error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name) ? 504 : 502);
+        }
+      },
+      cancel: (reason) => reader.cancel(reason),
+    });
   }
 
   private async videoError(operation: string, response: Response) {
-    await response.body?.cancel();
+    await response.body?.cancel().catch(() => undefined);
     const retryAfter = response.headers.get('retry-after');
     const retryAfterMs =
       retryAfter === null
