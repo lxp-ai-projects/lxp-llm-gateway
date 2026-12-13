@@ -1,0 +1,28 @@
+# Optional Linux nftables policy for the dedicated VPS Compose bridge.
+# Set the actual bridge name and add every deployment-specific internal range.
+# Load through the host firewall manager before starting application traffic.
+define lxp_bridge = "br-lxp-vps"
+table inet lxp_media {
+    set non_public_v4 {
+        type ipv4_addr
+        flags interval
+        elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8,
+                     168.63.129.16, 169.254.0.0/16, 172.16.0.0/12,
+                     192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16,
+                     198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }
+    }
+
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        iifname $lxp_bridge ip daddr { 169.254.0.0/16, 168.63.129.16 } counter drop
+        iifname $lxp_bridge ip6 daddr { fe80::/10, fd00:ec2::254 } counter drop
+        iifname $lxp_bridge tcp dport 443 ip daddr @non_public_v4 counter drop
+        iifname $lxp_bridge tcp dport 443 ip6 daddr != 2000::/3 counter drop
+        iifname $lxp_bridge tcp dport 443 ip6 daddr { 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20 } counter drop
+    }
+
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname $lxp_bridge tcp dport 443 counter drop
+    }
+}

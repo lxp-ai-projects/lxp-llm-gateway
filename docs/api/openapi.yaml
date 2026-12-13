@@ -53,6 +53,7 @@ paths:
                         capabilities: { type: object }
                         discovery:
                           $ref: '#/components/schemas/ModelDiscovery'
+        '400': { description: Invalid filter or disabled tenant provider }
         '401': { description: Authentication required }
         '403': { description: Provider or scope unavailable }
         '502': { description: Provider discovery unavailable }

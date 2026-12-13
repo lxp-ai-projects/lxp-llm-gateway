@@ -1,5 +1,14 @@
 # Architecture Overview
 
+## Media job completion
+
+A tenant advisory lock serializes video reservations. Submission attribution and
+the provider ID become visible together. A tenant and user scoped row lock
+serializes completion, including durable asset records and usage attribution.
+The SDK pins remote-media downloads to validated public DNS answers. See
+[ADR-018](decisions/ADR-018-credential-scoped-model-discovery.md) and the
+[deployment gates](../delivery/pr34-video-release.md) for remaining operational requirements.
+
 ## Public Tenant Resolution
 
 `admin-api` resolves public registration context through explicit tenant hostname

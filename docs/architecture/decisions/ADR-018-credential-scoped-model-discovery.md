@@ -17,3 +17,9 @@ snapshot can outlive a provider token, and upstream authorization remains an
 invocation-time decision. The dedicated media catalogs describe adapter
 controls. Google Cloud discovery uses the currently resolved credential and
 keeps publisher visibility distinct from project inference access.
+
+General and OpenAI-compatible listings now apply tenant policy by discovered
+operation. Entries without documented operations retain the existing text
+policy fallback. The adapter's multi-image limits constrain form choices.
+A job exposes cancellation only when an adapter supports it and a provider
+identifier exists. Neither listing visibility nor a valid form grants access.

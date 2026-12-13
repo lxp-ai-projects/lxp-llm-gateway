@@ -14,6 +14,12 @@ The repository must provide:
 - an admin web application for management workflows
 - shared packages for contracts, domain concepts, and provider integration seams
 
+## Video release scope
+
+Grok Imagine Video 1.5 and Lite use the existing asynchronous media job lifecycle.
+The [release checks](delivery/pr34-video-release.md) cover tenant-scoped completion,
+remote media egress, durable storage and opt-in provider verification.
+
 ## Delivery Philosophy
 
 The current xAI and Google adapters support credential-scoped discovery and

@@ -15,7 +15,9 @@ out of scope.
 
 The [multimodal provider workflows](../api/multimodal-providers.md) expose
 discovery metadata and native image and asynchronous video generation behind
-the same tenant credential and execution policies.
+the same tenant credential and execution policies. Video Lab reads multi-image
+constraints and cancellation availability from the gateway. Advanced xAI
+conditioning remains API-only. See the [release checks](../delivery/pr34-video-release.md).
 
 - LLM gateway API
 - admin control-plane API

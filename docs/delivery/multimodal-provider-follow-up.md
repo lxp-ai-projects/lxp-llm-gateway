@@ -16,9 +16,4 @@ Map Google raster layer outputs to ordered assets with MIME type and layer role.
 
 ## 4. Operational verification
 
-Exercise recovery across credential rotation and interrupted video submission. Add real PostgreSQL checks for row-lock ordering, scoped asset persistence and accounting, and opt-in provider smoke tests approved by the owner. Extend catalog diagnostics to carry freshness and model authorization uncertainty through the specialized media selectors.
-
-Before release, verify enforced network egress for remote image inputs and bind
-each outbound connection to the public destination that passed DNS validation
-if the deployment lacks that egress control. Keep the address check and
-redirect handling in the existing shared remote-media transport.
+Exercise interrupted submission and credential rotation in staging. The [release checklist](pr34-video-release.md) covers the PostgreSQL regression suite, manual smoke cases, network enforcement and storage. Add deployment-specific evidence for production pooling, RLS and egress. Extend catalog freshness diagnostics to media selectors. Consider trusted source measurements for capped source-dependent operations.
