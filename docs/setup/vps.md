@@ -1,5 +1,11 @@
 # VPS Deployment
 
+> **Existing deployments with generated media** must complete the
+> [offline migration and restore rehearsal](../delivery/gateway-media-migration.md)
+> before using any lifecycle command below. A replacement can lose the old
+> writable layer. Keep the verified external volume override and your security
+> overrides on every subsequent deployment, including rollbacks.
+
 This guide is the recommended starting point for a serious VPS deployment of
 `lxp-llm-gateway`.
 

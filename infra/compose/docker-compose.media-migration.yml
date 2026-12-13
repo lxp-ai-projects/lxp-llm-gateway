@@ -1,0 +1,5 @@
+# Keep this override on every subsequent deployment of a migrated project.
+volumes:
+  gateway_media:
+    external: true
+    name: ${LXP_GATEWAY_MEDIA_VOLUME:?Set the exact verified Docker volume name}
