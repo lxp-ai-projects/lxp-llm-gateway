@@ -179,7 +179,7 @@ export function ProvidersPage() {
           />
         </Grid.Col>
       </Grid>
-      <GatewayModelsDiagnostic providerOptions={providerOptions} />
+      <GatewayModelsDiagnostic key={sessionQuery.data?.activeTenantId} providerOptions={providerOptions} />
       <Alert color="blue" mt="lg" title={t('providers.boundaryTitle')}>
         {t('providers.boundaryDescription')}
       </Alert>

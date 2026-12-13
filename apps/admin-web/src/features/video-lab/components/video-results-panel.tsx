@@ -284,6 +284,7 @@ export function VideoResultsPanel({
               <Group>
                 <Button
                   disabled={
+                    job.canCancel !== true ||
                     videoLab.cancelMutation.isPending ||
                     job.status === 'failed' ||
                     job.status === 'cancelled'
@@ -295,7 +296,7 @@ export function VideoResultsPanel({
                   {t('videoResultsPanel.cancelJob')}
                 </Button>
                 <Button
-                  disabled={!job.request}
+                  disabled={!isTerminal || !job.request}
                   loading={videoLab.generateMutation.isPending}
                   onClick={() => void videoLab.retryJob(job)}
                   variant="light"

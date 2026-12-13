@@ -139,5 +139,6 @@
   "videoRequestForm.errors.promptRequired": "Eine Eingabeaufforderung ist erforderlich.",
   "videoRequestForm.errors.modelRequired": "Ein Videomodell muss ausgewählt werden.",
   "videoRequestForm.errors.referenceImagesUnsupported": "Dieses Modell unterstützt keine Referenzbilder.",
+  "videoRequestForm.errors.invalidOptions": "Prüfen Sie Anzahl der Referenzen, Dauer und Auflösung für das gewählte Modell und die Eingaben.",
   "videoRequestForm.errors.modelFamilyUnsupported": "Diese Anfrage wird von der ausgewählten Modellfamilie nicht unterstützt."
 }

@@ -162,6 +162,7 @@ export type GatewayVideoAssetSaveResponse = {
 };
 
 export type GatewayVideoGenerationJob = {
+  canCancel?: boolean;
   id: string;
   requestId: string;
   providerId: string;
@@ -217,6 +218,7 @@ export type VideoModelSummary = {
     supportedVideoFrameTypes?: Array<'first_frame' | 'last_frame'>;
     supportsVideoReferenceImages?: boolean;
     singleImageInheritsAspectRatio?: boolean;
+    multiImageLimits?: { resolutions: string[]; maxDurationSeconds: number };
     supportsVideoAudioGeneration?: boolean;
     allowedVideoProviderParameters?: string[];
     maxGeneratedVideosPerRequest?: number;

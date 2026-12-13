@@ -75,6 +75,11 @@ export function useProvidersController() {
     null,
   );
 
+  const invalidateCredentialQueries = () => Promise.all([
+    'own-provider-credentials', 'provider-models', 'image-catalog-for-provider-settings',
+    'video-catalog-for-provider-settings', 'image-catalog', 'video-catalog',
+  ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+
   const credentialsQuery = useQuery({
     queryKey: ['own-provider-credentials'],
     queryFn: () => adminApiClient.getOwnProviderCredentials(),
@@ -243,9 +248,7 @@ export function useProvidersController() {
       resetCredentialForm();
       setCredentialSubmitError(null);
       setCredentialConflictPrompt(null);
-      await queryClient.invalidateQueries({
-        queryKey: ['own-provider-credentials'],
-      });
+      await invalidateCredentialQueries();
     },
     onError: (error) => {
       const apiError = error as Partial<ParsedApiError> | undefined;
@@ -280,9 +283,7 @@ export function useProvidersController() {
       ) {
         resetCredentialForm();
       }
-      await queryClient.invalidateQueries({
-        queryKey: ['own-provider-credentials'],
-      });
+      await invalidateCredentialQueries();
     },
     onError: (error) => {
       setDeleteCredentialError(getLocalizedErrorMessage(error));
@@ -299,7 +300,7 @@ export function useProvidersController() {
       setToggleCredentialSuccess(updated.isActive
         ? 'providerCredentialsPanel.credentialEnabled'
         : 'providerCredentialsPanel.credentialDisabled');
-      await queryClient.invalidateQueries({ queryKey: ['own-provider-credentials'] });
+      await invalidateCredentialQueries();
     },
     onError: (error) => {
       setToggleCredentialSuccess(null);

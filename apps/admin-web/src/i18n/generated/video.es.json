@@ -139,5 +139,6 @@
   "videoRequestForm.errors.promptRequired": "Se requiere una instrucción.",
   "videoRequestForm.errors.modelRequired": "Se debe seleccionar un modelo de vídeo.",
   "videoRequestForm.errors.referenceImagesUnsupported": "Este modelo no admite imágenes de referencia.",
+  "videoRequestForm.errors.invalidOptions": "Comprueba el número de referencias, la duración y la resolución para el modelo y las entradas seleccionados.",
   "videoRequestForm.errors.modelFamilyUnsupported": "Esta solicitud no es compatible con la familia de modelos seleccionada."
 }

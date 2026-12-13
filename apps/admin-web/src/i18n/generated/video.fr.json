@@ -139,5 +139,6 @@
   "videoRequestForm.errors.promptRequired": "Une invite est requise.",
   "videoRequestForm.errors.modelRequired": "Un modèle vidéo doit être sélectionné.",
   "videoRequestForm.errors.referenceImagesUnsupported": "Ce modèle ne prend pas en charge les images de référence.",
+  "videoRequestForm.errors.invalidOptions": "Vérifiez le nombre de références, la durée et la résolution pour le modèle et les entrées sélectionnés.",
   "videoRequestForm.errors.modelFamilyUnsupported": "Cette requête n’est pas prise en charge par la famille de modèles sélectionnée."
 }

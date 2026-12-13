@@ -767,6 +767,7 @@ test('VideoGenerationPage polls the active job until a terminal succeeded state 
 test('VideoGenerationPage cancels a non-terminal job from the results panel', async () => {
   const user = userEvent.setup();
   getVideoJobMock.mockResolvedValueOnce({
+    canCancel: true,
     id: 'video-job-1',
     requestId: 'request-video-1',
     providerId: 'openrouter',
@@ -869,4 +870,39 @@ test('VideoGenerationPage model selector supports catalog search', async () => {
   await user.type(modelSelect, 'model-that-does-not-exist');
 
   expect(await screen.findByText('No models found')).toBeInTheDocument();
+});
+
+test.each([
+  ['grok-imagine-video-1.5', '1080p', 8, 15],
+  ['grok-imagine-video', '720p', 15, 10],
+] as const)('Video Lab blocks stale multi-image choices for %s', async (id, resolution, durationSeconds, maxDurationSeconds) => {
+  const user = userEvent.setup();
+  getVideoCatalogMock.mockResolvedValueOnce({
+    providers: [{ providerId: 'xai', displayName: 'xAI', defaultModelId: id,
+      models: [{ id, displayName: id, capabilities: {
+        supportsVideoReferenceImages: true, maxReferenceImagesPerRequest: 7,
+        supportedVideoDurations: [8, 15].map(value => ({ value, label: String(value) })),
+        supportedVideoResolutions: ['720p', '1080p'].map(value => ({ value, label: value })),
+        multiImageLimits: { resolutions: ['720p'], maxDurationSeconds },
+        videoDefaults: { resolution, durationSeconds },
+      } }],
+    }],
+  } as never);
+  renderWithProviders(<VideoGenerationPage />);
+  await screen.findByTestId('video-resolution-select');
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Animate' } });
+  for (const name of ['first', 'second']) {
+    fireEvent.change(screen.getByTestId('video-reference-url-input'), {
+      target: { value: 'https://example.com/' + name + '.png' },
+    });
+    await user.click(screen.getByTestId('video-add-reference-url'));
+  }
+  expect(screen.getByTestId('video-submit')).toBeDisabled();
+  expect(generateVideoMock).not.toHaveBeenCalled();
+  const choice = resolution === '1080p' ? 'resolution' : 'duration';
+  await user.click(screen.getByTestId('video-' + choice + '-select'));
+  expect(screen.queryByRole('option', { name: choice === 'resolution' ? '1080p' : '15' })).toBeNull();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(screen.getByTestId('video-' + choice + '-select')).toHaveValue(choice === 'resolution' ? '720p' : '8');
+  expect(screen.getByTestId('video-submit')).toBeEnabled();
 });

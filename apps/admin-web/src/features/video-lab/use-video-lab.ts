@@ -35,6 +35,29 @@ type VideoLabDraft = {
   activeJobId?: string;
 };
 
+function videoChoices(capabilities: VideoModelSummary['capabilities'], count: number) {
+  const limits = count > 1 ? capabilities?.multiImageLimits : undefined;
+  const durations = capabilities?.supportedVideoDurations?.filter(
+    (option) => !limits || option.value <= limits.maxDurationSeconds,
+  );
+  const resolutions = capabilities?.supportedVideoResolutions?.filter(
+    (option) => !limits || limits.resolutions.includes(option.value),
+  );
+  return {
+    durations,
+    resolutions,
+    invalid: (request: GatewayVideoRetryRequest) => Boolean(
+      (count > (capabilities?.maxReferenceImagesPerRequest ?? Infinity)) ||
+      (request.durationSeconds !== undefined && durations?.length &&
+        !durations.some((option) => option.value === request.durationSeconds)) ||
+      (request.resolution && resolutions?.length &&
+        !resolutions.some((option) => option.value === request.resolution)) ||
+      (request.aspectRatio && count === 1 && capabilities?.singleImageInheritsAspectRatio &&
+        !request.frameImages?.length && !request.providerOptions)
+    ),
+  };
+}
+
 class VideoLabValidationError extends Error {
   constructor(readonly translationKey: string) {
     super(translationKey);
@@ -149,6 +172,7 @@ export function useVideoLab() {
     capabilities?.supportsVideoAudioGeneration === true;
   const sourceAspectRatio =
     capabilities?.singleImageInheritsAspectRatio === true && references.length === 1;
+  const choices = videoChoices(capabilities, references.length);
   const currentMode = normalizeVideoGenerationMode({
     referenceImages: references.map<GatewayVideoReference>((reference) =>
       reference.kind === 'asset'
@@ -375,6 +399,10 @@ export function useVideoLab() {
         throw new VideoLabValidationError(
           'videoRequestForm.errors.referenceImagesUnsupported',
         );
+      }
+
+      if (videoChoices(retryCapabilities, request.referenceImages?.length ?? 0).invalid(request)) {
+        throw new VideoLabValidationError('videoRequestForm.errors.invalidOptions');
       }
 
       if (retryFamily && !retryFamilyValidation.ok) {
@@ -637,10 +665,15 @@ export function useVideoLab() {
     models,
     selectedProvider,
     selectedModel,
-    capabilities,
+    capabilities: {
+      ...capabilities,
+      supportedVideoResolutions: choices.resolutions,
+      supportedVideoDurations: choices.durations,
+    },
     family,
     currentMode,
     familyValidation,
+    invalidOptions: choices.invalid(buildRequestFromForm()),
     providerId,
     setProviderId,
     modelId,

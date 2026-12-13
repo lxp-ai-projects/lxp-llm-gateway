@@ -582,6 +582,10 @@ export function VideoRequestForm({
             </Alert>
           ) : null}
 
+          {videoLab.invalidOptions ? (
+            <Alert color="orange">{t('videoRequestForm.errors.invalidOptions')}</Alert>
+          ) : null}
+
           {videoLab.requestError ? (
             <Alert color="red" title={t('videoRequestForm.videoRequestFailed')}>
               {videoLab.requestError}
@@ -590,6 +594,7 @@ export function VideoRequestForm({
 
           <Button
             data-testid="video-submit"
+            disabled={videoLab.invalidOptions || !videoLab.familyValidation.ok}
             leftSection={<IconVideo size={16} />}
             loading={videoLab.generateMutation.isPending}
             onClick={() => videoLab.generateMutation.mutate(undefined)}
