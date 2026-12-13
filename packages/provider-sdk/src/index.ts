@@ -131,6 +131,7 @@ export interface LlmProviderAdapter {
 
 export {
   fetchPublicImageReferenceAsDataUrl,
+  fetchPublicHttpsMedia,
   parseDataUrlReference,
   resolveGatewayImageReference,
   validatePublicHttpsImageUrl,

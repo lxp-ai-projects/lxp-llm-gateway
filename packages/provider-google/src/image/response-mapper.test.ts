@@ -43,3 +43,14 @@ test('mapGoogleGenerateContentResponse normalizes Gemini image payloads', () => 
     usageMetadata: undefined,
   });
 });
+
+test('Nano Banana usage drops out-of-range token counts before ledger writes', () => {
+  const response = mapGoogleGenerateContentResponse('gemini-nano-banana-3',
+    { requestId: 'fixture', userId: 'user', providerAccess: {} },
+    {
+      candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'YQ==' } }] } }],
+      usageMetadata: { promptTokenCount: 4, totalTokenCount: 2147483648 },
+    });
+  assert.equal(response.usage?.promptTokens, 4);
+  assert.equal(response.usage?.totalTokens, undefined);
+});

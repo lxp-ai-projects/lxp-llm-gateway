@@ -110,7 +110,7 @@ export function mapGoogleGenerateContentResponse(
 }
 
 function readTokenCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 2_147_483_647
     ? value
     : undefined;
 }

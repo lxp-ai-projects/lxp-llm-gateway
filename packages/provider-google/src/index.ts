@@ -76,7 +76,7 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
       GOOGLE_MAX_INLINE_REFERENCE_BYTES,
     );
     this.videoGenerationService = new GoogleVideoGenerationService(
-      new GoogleVideoApiClient(this.nativeBaseUrl, this.requestTimeoutMs),
+      new GoogleVideoApiClient(this.nativeBaseUrl, this.requestTimeoutMs, (host) => this.lookupHostname(host)),
       (hostname) => this.lookupHostname(hostname),
     );
   }

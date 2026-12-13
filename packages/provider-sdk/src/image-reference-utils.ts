@@ -1,6 +1,7 @@
-import { Buffer } from 'node:buffer';
 import * as dns from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { Agent } from 'undici';
+import { readBoundedResponse } from './bounded-response.js';
 
 import type { GatewayImageReference } from '@lxp/contracts';
 
@@ -47,6 +48,15 @@ export async function resolveGatewayImageReference(
 
   if (image.type === 'data_url') {
     const parsedDataUrl = parseDataUrlReference(image.url, image.mimeType);
+    if (options.mode === 'download-to-data-url') {
+      if (!options.policy.allowedMimeTypes.has(parsedDataUrl.mimeType) ||
+          !image.url.toLowerCase().startsWith('data:' + parsedDataUrl.mimeType.toLowerCase() + ';')) {
+        throw new Error('Unsupported inline image MIME type.');
+      }
+      if (Buffer.byteLength(parsedDataUrl.dataBase64, 'base64') > options.policy.maxBytes) {
+        throw new Error('Inline image exceeds the configured size limit.');
+      }
+    }
     return {
       type: 'data_url',
       url: image.url,
@@ -54,21 +64,11 @@ export async function resolveGatewayImageReference(
     };
   }
 
-  const validatedUrl = await validatePublicHttpsImageUrl(
-    image.url,
-    options.mode === 'passthrough-url'
-      ? { lookupHostname: options.lookupHostname }
-      : { lookupHostname: options.policy.lookupHostname },
-  );
-
-  if (options.mode === 'passthrough-url') {
-    return {
-      type: 'image_url',
-      url: validatedUrl.toString(),
-    };
+  if (options.mode === 'download-to-data-url') {
+    return fetchPublicImageReferenceAsDataUrl(image.url, options.policy);
   }
-
-  return fetchPublicImageReferenceAsDataUrl(validatedUrl.toString(), options.policy);
+  const url = await validatePublicHttpsImageUrl(image.url, options);
+  return { type: 'image_url', url: url.toString() };
 }
 
 export function parseDataUrlReference(dataUrl: string, explicitMimeType?: string) {
@@ -84,7 +84,7 @@ export function parseDataUrlReference(dataUrl: string, explicitMimeType?: string
   };
 }
 
-export async function validatePublicHttpsImageUrl(
+async function resolvePublicMedia(
   rawUrl: string,
   options?: {
     lookupHostname?: (
@@ -108,22 +108,62 @@ export async function validatePublicHttpsImageUrl(
     throw new Error('Image reference URLs must not embed credentials.');
   }
 
-  await assertRemoteUrlIsSafe(parsedUrl, options?.lookupHostname);
-  return parsedUrl;
+  if (parsedUrl.port) throw new Error('Remote media requires the default HTTPS port.');
+  const addresses = await assertRemoteUrlIsSafe(parsedUrl, options?.lookupHostname);
+  return { parsedUrl, addresses };
+}
+
+export async function validatePublicHttpsImageUrl(
+  rawUrl: string, options?: Pick<PublicImageReferencePolicy, 'lookupHostname'>,
+) {
+  return (await resolvePublicMedia(rawUrl, options)).parsedUrl;
+}
+
+export function pinnedLookup(
+  hostname: string, addresses: Array<{ address: string; family: number }>,
+): LookupFunction {
+  return (host, options, callback) => {
+    if (host !== hostname) {
+      callback(new Error('Unexpected media hostname.'), '', 0);
+    } else if (options.all) {
+      callback(null, addresses);
+    } else {
+      callback(null, addresses[0]!.address, addresses[0]!.family);
+    }
+  };
+}
+
+// Keep the original hostname for TLS and Host. The socket can only use the
+// addresses from this validation, including on connection retries.
+export async function fetchPublicHttpsMedia(
+  rawUrl: string,
+  init: RequestInit & { redirect: 'manual' | 'error' },
+  policy: Pick<PublicImageReferencePolicy, 'lookupHostname' | 'timeoutMs' | 'fetchWithTimeout'>,
+) {
+  const { parsedUrl, addresses } = await resolvePublicMedia(rawUrl, policy);
+  const lookup = pinnedLookup(parsedUrl.hostname, addresses);
+  const dispatcher = new Agent({ connect: { lookup } });
+  try {
+    const deadline = AbortSignal.timeout(policy.timeoutMs && policy.timeoutMs > 0 ? policy.timeoutMs : 90_000);
+    const request = { ...init, dispatcher,
+      signal: init.signal ? AbortSignal.any([deadline, init.signal]) : deadline };
+    return await policy.fetchWithTimeout(parsedUrl.toString(), request, policy.timeoutMs);
+  } finally {
+    // Graceful close drains the active response, even for streamed video.
+    void dispatcher.close();
+  }
 }
 
 export async function fetchPublicImageReferenceAsDataUrl(
   rawUrl: string,
   policy: PublicImageReferencePolicy,
 ): Promise<ResolvedGatewayImageReference> {
-  let currentUrl = await validatePublicHttpsImageUrl(rawUrl, {
-    lookupHostname: policy.lookupHostname,
-  });
+  let currentUrl = rawUrl;
   const maxRedirects = policy.maxRedirects ?? 3;
 
   for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount += 1) {
-    const response = await policy.fetchWithTimeout(
-      currentUrl.toString(),
+    const response = await fetchPublicHttpsMedia(
+      currentUrl,
       {
         method: 'GET',
         headers: {
@@ -131,7 +171,7 @@ export async function fetchPublicImageReferenceAsDataUrl(
         },
         redirect: 'manual',
       },
-      policy.timeoutMs,
+      policy,
     );
 
     if (
@@ -139,43 +179,30 @@ export async function fetchPublicImageReferenceAsDataUrl(
       response.status < 400 &&
       response.headers.get('location')
     ) {
+      await response.body?.cancel();
       if (redirectCount === maxRedirects) {
         throw new Error('Remote image fetch exceeded redirect limit.');
       }
 
-      currentUrl = await validatePublicHttpsImageUrl(
-        new URL(response.headers.get('location')!, currentUrl).toString(),
-        {
-          lookupHostname: policy.lookupHostname,
-        },
-      );
+      currentUrl = new URL(response.headers.get('location')!, currentUrl).toString();
       continue;
     }
 
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Remote image fetch failed with status ${response.status}${errorText ? `: ${errorText}` : ''}`,
-      );
+      await response.body?.cancel();
+      throw new Error(`Remote image fetch failed with status ${response.status}.`);
     }
-
-    const mimeType = resolveRemoteImageMimeType(
-      response.headers.get('content-type'),
-      policy.allowedMimeTypes,
-    );
-    const contentLengthHeader = response.headers.get('content-length');
-    if (contentLengthHeader && Number(contentLengthHeader) > policy.maxBytes) {
-      throw new Error(`Remote image exceeds the ${policy.maxBytes} byte inline limit.`);
+    let mimeType: string;
+    try {
+      mimeType = resolveRemoteImageMimeType(response.headers.get('content-type'), policy.allowedMimeTypes);
+    } catch (error) {
+      await response.body?.cancel();
+      throw error;
     }
-
-    const arrayBuffer = await response.arrayBuffer();
-    if (arrayBuffer.byteLength > policy.maxBytes) {
-      throw new Error(`Remote image exceeds the ${policy.maxBytes} byte inline limit.`);
-    }
-
+    const data = await readBoundedResponse(response, policy.maxBytes);
     return {
       type: 'data_url',
-      url: `data:${mimeType};base64,${Buffer.from(arrayBuffer).toString('base64')}`,
+      url: `data:${mimeType};base64,${data.toString('base64')}`,
       mimeType,
     };
   }
@@ -189,7 +216,7 @@ async function assertRemoteUrlIsSafe(
     hostname: string,
   ) => Promise<Array<{ address: string; family: number }>> = defaultLookupHostname,
 ) {
-  const hostname = imageUrl.hostname.toLowerCase();
+  const hostname = imageUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
     throw new Error('Image reference URLs cannot target localhost.');
   }
@@ -198,18 +225,21 @@ async function assertRemoteUrlIsSafe(
     throw new Error('Image reference URLs cannot target private or local IP ranges.');
   }
 
-  const resolvedAddresses = await lookupHostname(hostname);
+  const resolvedAddresses = isIP(hostname)
+    ? [{ address: hostname, family: isIP(hostname) }]
+    : await lookupHostname(hostname);
   if (!resolvedAddresses.length) {
     throw new Error('Image reference hostname could not be resolved.');
   }
 
   for (const resolvedAddress of resolvedAddresses) {
-    if (isPrivateOrLocalAddress(resolvedAddress.address)) {
+    if (isIP(resolvedAddress.address) !== resolvedAddress.family || isPrivateOrLocalAddress(resolvedAddress.address)) {
       throw new Error(
         'Image reference URLs cannot resolve to private or local IP ranges.',
       );
     }
   }
+  return resolvedAddresses;
 }
 
 function resolveRemoteImageMimeType(
@@ -225,34 +255,27 @@ function resolveRemoteImageMimeType(
   return mimeType;
 }
 
+const excluded = new BlockList();
+for (const subnet of [
+  '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
+  '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24',
+  '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24',
+  '224.0.0.0/3', '168.63.129.16/32',
+]) {
+  const [base, prefix] = subnet.split('/');
+  excluded.addSubnet(base!, Number(prefix));
+}
+const globalUnicast = new BlockList();
+globalUnicast.addSubnet('2000::', 3, 'ipv6');
+excluded.addSubnet('2001::', 23, 'ipv6');
+excluded.addSubnet('2001:db8::', 32, 'ipv6');
+excluded.addSubnet('2002::', 16, 'ipv6');
+excluded.addSubnet('3fff::', 20, 'ipv6');
+
 function isPrivateOrLocalAddress(address: string) {
-  const ipVersion = isIP(address);
-  if (ipVersion === 4) {
-    const octets = address.split('.').map(Number);
-    const [first, second] = octets;
-
-    return (
-      first === 10 ||
-      first === 127 ||
-      first === 0 ||
-      (first === 169 && second === 254) ||
-      (first === 172 && second >= 16 && second <= 31) ||
-      (first === 192 && second === 168)
-    );
-  }
-
-  if (ipVersion === 6) {
-    const normalizedAddress = address.toLowerCase();
-    return (
-      normalizedAddress === '::1' ||
-      normalizedAddress === '::' ||
-      normalizedAddress.startsWith('fc') ||
-      normalizedAddress.startsWith('fd') ||
-      normalizedAddress.startsWith('fe80:')
-    );
-  }
-
-  return false;
+  if (isIP(address) === 4) return excluded.check(address);
+  return isIP(address) !== 6 || !globalUnicast.check(address, 'ipv6') ||
+    excluded.check(address, 'ipv6');
 }
 
 function defaultLookupHostname(hostname: string) {
