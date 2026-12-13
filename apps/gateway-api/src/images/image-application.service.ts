@@ -881,6 +881,12 @@ export class ImageApplicationService {
         });
       }
 
+      const storageOutputs = images.flatMap(({ storageUri, mimeType }, index) =>
+        storageUri ? [{ index, storageUri, mimeType }] : [],
+      );
+      if (storageOutputs.length) {
+        job.providerMetadata = { ...job.providerMetadata, storageOutputs };
+      }
       job.completedAt = new Date();
       await imageJobRepository.save(job);
 

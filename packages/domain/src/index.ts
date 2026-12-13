@@ -1,3 +1,4 @@
+export { parseMediaResolution } from './media-resolution.js';
 export const PROVIDER_IDS = [
   'nanogpt',
   'openrouter',

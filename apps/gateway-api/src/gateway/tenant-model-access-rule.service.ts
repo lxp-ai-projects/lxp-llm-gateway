@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { GatewayImageCatalogProvider } from '@lxp/contracts';
-import type { ProviderId } from '@lxp/domain';
+import { parseMediaResolution, type ProviderId } from '@lxp/domain';
 import type { ProviderModel } from '@lxp/provider-sdk';
 import { Repository } from 'typeorm';
 
@@ -127,19 +127,21 @@ export class TenantModelAccessRuleService {
     }
   }
 
-  async filterTextModels(
+  async filterDiscoveredModels(
     tenantId: string,
     providerId: ProviderId,
     models: ProviderModel[],
   ): Promise<ProviderModel[]> {
-    const rules = await this.listMatchingRules(tenantId, providerId, 'text');
-    if (!rules.length) {
-      return models;
-    }
-
-    return models.filter((model) => {
-      const rule = this.pickEffectiveRule(rules, model.id);
-      return rule?.effect !== 'deny';
+    const groups = await Promise.all((['text', 'image', 'video'] as const).map(async capability =>
+      [capability, await this.listMatchingRules(tenantId, providerId, capability)] as const,
+    ));
+    const rules = Object.fromEntries(groups);
+    return models.filter(model => {
+      const operations = model.discovery?.supportedOperations ?? [];
+      const scopes = operations.length ? operations.map(operation =>
+        operation.startsWith('video-') ? 'video' : operation.startsWith('image-') ? 'image' : 'text',
+      ) : ['text'];
+      return scopes.every(scope => this.pickEffectiveRule(rules[scope]!, model.id)?.effect !== 'deny');
     });
   }
 
@@ -286,39 +288,12 @@ export class TenantModelAccessRuleService {
     requestedResolution: string,
     maxResolution: string,
   ): boolean {
-    const requested = this.parseResolution(requestedResolution);
-    const max = this.parseResolution(maxResolution);
+    const requested = parseMediaResolution(requestedResolution);
+    const max = parseMediaResolution(maxResolution);
     if (!requested || !max) return true;
     if (requested.explicit && max.explicit) {
       return requested.width > max.width || requested.height > max.height;
     }
     return requested.width * requested.height > max.width * max.height;
-  }
-
-  private parseResolution(
-    resolution: string,
-  ): { width: number; height: number; explicit: boolean } | null {
-    const normalized = resolution.trim().toLowerCase();
-    const video = /^(360|480|720|1080|1440|2160)p$/.exec(normalized);
-    if (video) {
-      const height = Number(video[1]);
-      return { width: Math.round(height * 16 / 9), height, explicit: false };
-    }
-    const tier = /^(1|2|4|8)k$/.exec(normalized);
-    if (tier) {
-      const side = Number(tier[1]) * 1024;
-      return { width: side, height: side, explicit: false };
-    }
-    if (normalized === '512') return { width: 512, height: 512, explicit: false };
-    const match = /^(\d{2,5})x(\d{2,5})$/.exec(normalized);
-    if (!match) {
-      return null;
-    }
-
-    return {
-      width: Number(match[1]),
-      height: Number(match[2]),
-      explicit: true,
-    };
   }
 }

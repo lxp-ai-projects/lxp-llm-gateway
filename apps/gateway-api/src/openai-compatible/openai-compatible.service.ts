@@ -74,18 +74,20 @@ export class OpenAiCompatibleService {
       }
 
       try {
-        const providerAccess =
-          await this.providerCredentialService.resolveProviderAccess(
+        const { providerAccess, credentialScopeUsed } =
+          await this.providerCredentialService.resolveProviderAccessWithSource(
             authContext,
             provider.providerId,
           );
         const models = await provider.listModels({
           requestId,
           userId: authContext.userId,
+          tenantId: authContext.activeTenantId,
+          metadata: { credentialScopeUsed },
           providerAccess,
         });
         const filteredModels =
-          await this.tenantModelAccessRuleService.filterTextModels(
+          await this.tenantModelAccessRuleService.filterDiscoveredModels(
             authContext.activeTenantId,
             provider.providerId,
             models,

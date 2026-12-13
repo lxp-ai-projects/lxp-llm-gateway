@@ -38,6 +38,7 @@ test('tenant media limits reject omitted and over-limit provider tiers', async (
   await assert.rejects(rules.assertImageModelAllowed(image), ModelAccessLimitException);
 
   const video = { tenantId: 'tenant', providerId: 'xai', model: 'grok-imagine-video-1.5' } as const;
+  await assert.rejects(rules.assertVideoModelAllowed({ ...video, durationSeconds: 5 }), ModelAccessLimitException);
   await rules.assertVideoModelAllowed({ ...video, durationSeconds: 5, resolution: '1080p' });
   await assert.rejects(rules.assertVideoModelAllowed({ ...video, resolution: '720p' }), ModelAccessLimitException);
   await assert.rejects(rules.assertVideoModelAllowed({ ...video, durationSeconds: 5, resolution: '4K' }), ModelAccessLimitException);
@@ -378,7 +379,7 @@ class FakeTenantModelAccessRuleService {
     return null;
   }
 
-  async filterTextModels<
+  async filterDiscoveredModels<
     T extends Array<{
       id: string;
       displayName: string;
@@ -1278,4 +1279,18 @@ test('GatewayService rejects chat when counted input tokens exceed the tenant mo
       return true;
     },
   );
+});
+
+test('media discovery applies the relevant model policy independently of text access', async () => {
+  const rules = new TenantModelAccessRuleService({
+    find: async ({ where }: { where: { capability: string } }) =>
+      where.capability === 'video' ? [] : [{ modelPattern: '*', effect: 'deny' }],
+  } as never);
+  const discovery = { source: 'catalog', availability: 'unknown' as const, stale: false, refreshedAt: 'today' };
+  const models = await rules.filterDiscoveredModels('tenant', 'xai', [
+    { id: 'video', displayName: 'video', discovery: { ...discovery, supportedOperations: ['video-generation'] } },
+    { id: 'image', displayName: 'image', discovery: { ...discovery, supportedOperations: ['image-generation'] } },
+    { id: 'text', displayName: 'text', discovery: { ...discovery, supportedOperations: ['chat'] } },
+  ]);
+  assert.deepEqual(models.map(model => model.id), ['video']);
 });

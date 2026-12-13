@@ -113,7 +113,7 @@ export class GatewayService {
         listedModels,
       );
       const filteredModels =
-        await this.tenantModelAccessRuleService.filterTextModels(
+        await this.tenantModelAccessRuleService.filterDiscoveredModels(
           authContext.activeTenantId,
           provider.providerId,
           models,
