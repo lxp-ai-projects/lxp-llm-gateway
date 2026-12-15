@@ -132,6 +132,9 @@ export interface LlmProviderAdapter {
     context: ProviderExecutionContext,
   ): Promise<GatewayVideoGenerationJob>;
 
+  /** Configured timeout for one status lookup, excluding output ingestion. */
+  readonly videoPollTimeoutMs?: number;
+
   getVideoGenerationJob?(
     jobId: string,
     context: ProviderExecutionContext,

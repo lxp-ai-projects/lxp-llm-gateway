@@ -34,6 +34,7 @@ export class XaiProviderAdapter implements LlmProviderAdapter {
 
   private readonly baseUrl: string;
   private readonly discoveryCache = new ModelDiscoveryCache();
+  readonly videoPollTimeoutMs: number;
   private readonly requestTimeoutMs: number;
   private readonly imageApiClient: XAiImageApiClient;
   private readonly videoApiClient: XAiVideoApiClient;
@@ -47,6 +48,7 @@ export class XaiProviderAdapter implements LlmProviderAdapter {
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.requestTimeoutMs = requestTimeoutMs;
+    this.videoPollTimeoutMs = requestTimeoutMs;
     this.imageApiClient = new XAiImageApiClient(
       this.baseUrl,
       this.requestTimeoutMs,

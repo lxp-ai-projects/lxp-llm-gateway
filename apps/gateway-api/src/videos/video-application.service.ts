@@ -47,7 +47,8 @@ import { MediaStorageService } from './media-storage.service';
 const VIDEO_HISTORY_PAGE_SIZE = 10;
 const BASE_POLL_DELAY_MS = 2000;
 const MAX_POLL_DELAY_MS = 30000;
-const POLL_LEASE_MS = 120_000;
+const MIN_POLL_LEASE_MS = 120_000;
+const POLL_COMMIT_GRACE_MS = 30_000;
 const MAX_VIDEO_POLL_ATTEMPTS = 120;
 const MAX_VIDEO_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 
@@ -380,7 +381,7 @@ export class VideoApplicationService {
             where: { id: internalJobId, tenantId: authContext.activeTenantId, userId: user.id },
             lock: { mode: 'pessimistic_write' },
           });
-          if (!saved || saved.completedAt) return;
+          if (!saved) return;
           await this.gatewayTelemetryService.recordVideoSuccess({
             authContext,
             requestId,
@@ -390,7 +391,8 @@ export class VideoApplicationService {
             latencyMs: Date.now() - startedAt.getTime(),
             promptLength: request.prompt.length,
             credentialScopeUsed,
-            job: { ...providerResponse, providerMetadata: saved.providerMetadata ?? undefined },
+            completionRecorded: Boolean(saved.completedAt),
+            job: { ...providerResponse, providerMetadata: persistedJob.providerMetadata ?? undefined },
           }, manager);
         });
       } catch {
@@ -807,7 +809,11 @@ export class VideoApplicationService {
         current.lastPolledAt = new Date();
         current.pollAttempts += 1;
         // A crashed worker releases the claim by expiry. Fence late responses by attempt.
-        current.nextPollAfter = new Date(Date.now() + POLL_LEASE_MS);
+        const timeout = provider.videoPollTimeoutMs ?? 0;
+        const leaseMs = Number.isFinite(timeout)
+          ? Math.max(MIN_POLL_LEASE_MS, timeout + POLL_COMMIT_GRACE_MS)
+          : MIN_POLL_LEASE_MS;
+        current.nextPollAfter = new Date(Date.now() + leaseMs);
         await repository.save(current);
         return current.pollAttempts;
       });

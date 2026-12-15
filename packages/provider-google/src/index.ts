@@ -47,6 +47,7 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
   private readonly baseUrl: string;
   private readonly discoveryCache = new ModelDiscoveryCache();
   private readonly nativeBaseUrl: string;
+  readonly videoPollTimeoutMs: number;
   private readonly requestTimeoutMs: number;
   private readonly imageApiClient: GoogleImageApiClient;
   private readonly imageGenerationService: GoogleImageGenerationService;
@@ -61,6 +62,7 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.nativeBaseUrl = nativeBaseUrl.replace(/\/$/, '');
     this.requestTimeoutMs = requestTimeoutMs;
+    this.videoPollTimeoutMs = requestTimeoutMs;
     this.imageApiClient = new GoogleImageApiClient(
       this.baseUrl,
       this.nativeBaseUrl,

@@ -135,7 +135,7 @@ export class NanoGptImageApiClient {
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new Error(`NanoGPT request timed out after ${timeoutMs} ms.`);
+        throw new Error(`NanoGPT request timed out after ${timeoutMs} ms.`, { cause: error });
       }
 
       throw error;

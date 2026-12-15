@@ -449,6 +449,7 @@ export class GatewayTelemetryService {
   }
 
   async recordVideoSuccess(params: {
+    completionRecorded?: boolean;
     authContext: GatewayAuthContext;
     requestId: string;
     providerId: string;
@@ -483,6 +484,12 @@ export class GatewayTelemetryService {
       },
     } satisfies Partial<AuditLogEntity>);
 
+    // The caller holds the job lock. Completion may already have updated the reservation.
+    const completed = params.completionRecorded
+      ? await manager.getRepository(UsageEventEntity).findOneByOrFail({
+          tenantId: params.authContext.activeTenantId, requestId: params.requestId,
+        })
+      : undefined;
     await this.writeUsageEvent(
       {
         tenantId: params.authContext.activeTenantId,
@@ -508,7 +515,9 @@ export class GatewayTelemetryService {
           params.job.providerMetadata,
         ),
         latencyMs: params.latencyMs,
-        metadata: params.job.providerMetadata ?? null,
+        metadata: completed
+          ? { ...params.job.providerMetadata, ...completed.metadata }
+          : params.job.providerMetadata ?? null,
       },
       manager,
     );

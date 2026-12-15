@@ -136,11 +136,12 @@ async function requestWithSessionRefresh<T>(
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw new Error(
         'The request timed out before the gateway returned a response.',
+        { cause: error },
       );
     }
 
     if (error instanceof TypeError) {
-      throw new Error(formatFetchFailureMessage(url));
+      throw new Error(formatFetchFailureMessage(url), { cause: error });
     }
 
     throw error;
@@ -569,6 +570,7 @@ export async function chatStreamWithSessionRefresh(
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw new Error(
         `The gateway stream went idle for more than ${DEFAULT_STREAM_IDLE_TIMEOUT_MS / 1000} seconds.`,
+        { cause: error },
       );
     }
 

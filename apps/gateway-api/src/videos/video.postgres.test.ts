@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 
 import type { GatewayAuthContext } from '../auth/auth.types';
 import { GatewayTelemetryService } from '../gateway/gateway-telemetry.service';
@@ -86,10 +86,11 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   const started = Promise.withResolvers<void>();
   const barrier = Promise.withResolvers<void>();
   const provider = {
+    videoPollTimeoutMs: 180_000,
     providerId: 'xai', capabilities: { videoGeneration: true },
     submitVideoGeneration: async () => {
       submits++;
-      return { id: randomUUID(), status: 'queued', outputs: [] };
+      return { id: randomUUID(), status: 'queued', outputs: [], providerMetadata: { submitted: true } };
     },
     getVideoGenerationJob: async () => {
       polls++;
@@ -133,6 +134,14 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   const pending = instance.getJob(jobId, auth);
   await started.promise;
   try {
+    // Simulate a read 150 seconds into a still-valid 180-second final lookup.
+    await restarted.withTenantContext(tenant, async manager => {
+      const claim = await manager.findOneByOrFail(MediaGenerationJobEntity, { id: jobId });
+      assert.equal(claim.pollAttempts, 120);
+      await manager.update(MediaGenerationJobEntity, jobId, {
+        nextPollAfter: new Date(claim.nextPollAfter!.getTime() - 150_000),
+      });
+    });
     assert.equal((await service(restarted).getJob(jobId, auth)).status, 'queued');
     assert.equal(polls, 1);
   } finally {
@@ -153,6 +162,9 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
     const ledger = await manager.find(UsageEventEntity);
     assert.equal(ledger.length, 1);
     assert.equal(ledger[0]!.status, 'success');
+    assert.equal(ledger[0]!.credentialScopeUsed, 'user');
+    assert.equal(ledger[0]!.metadata?.submitted, true);
+    assert.equal(await manager.countBy(AuditLogEntity, { requestId: jobs[0]!.requestId, status: 'success' }), 1);
     assert.equal(ledger[0]!.metadata?.generatedDurationSeconds, 7);
     assert.equal(ledger[0]!.metadata?.providerModel, 'provider-version');
   });
@@ -172,6 +184,42 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   assert.notEqual(otherJob.id, jobId);
   assert.equal(submits, 2);
 
+  // Interleave a second reader after the ID commits but before submission accounting.
+  const interleaved = new class extends TenantRlsService {
+    override async withTenantContext<T>(tenantId: string, work: (manager: EntityManager) => Promise<T>) {
+      const result = await super.withTenantContext(tenantId, work);
+      if (result instanceof MediaGenerationJobEntity && result.providerJobId && result.status === 'queued') {
+        await restarted.withTenantContext(tenant, manager =>
+          manager.update(MediaGenerationJobEntity, result.id, { nextPollAfter: null }));
+        assert.equal((await instance.getJob(result.id, auth)).status, 'succeeded');
+      }
+      return result;
+    }
+  }(pool);
+  const late = await service(interleaved).submitVideoGeneration(
+    { ...request, idempotencyKey: 'completion-first' }, auth,
+  );
+  assert.equal(polls, 2);
+  await restarted.withTenantContext(tenant, async manager => {
+    const event = await manager.findOneByOrFail(UsageEventEntity, { requestId: late.requestId });
+    assert.equal(event.status, 'success');
+    assert.equal(event.credentialScopeUsed, 'user');
+    assert.equal(event.metadata?.submitted, true);
+    assert.equal(event.metadata?.generatedDurationSeconds, 7);
+    assert.equal(event.metadata?.providerModel, 'provider-version');
+    assert.equal(event.metadata?.outputCount, 1);
+    assert.equal(await manager.countBy(AuditLogEntity, {
+      requestId: late.requestId, action: 'video_generation_submit', status: 'success',
+    }), 1);
+  });
+
+  // An abandoned final claim expires without issuing a 121st call.
+  const abandoned = await instance.submitVideoGeneration({ ...request, idempotencyKey: 'expired' }, auth);
+  await restarted.withTenantContext(tenant, manager =>
+    manager.update(MediaGenerationJobEntity, abandoned.id, { pollAttempts: 120, nextPollAfter: new Date(0) }));
+  assert.equal((await instance.getJob(abandoned.id, auth)).status, 'failed');
+  assert.equal(polls, 2);
+
   Object.assign(provider, {
     submitVideoGeneration: async () => ({
       id: randomUUID(), status: 'succeeded', model: 'instant',
@@ -181,7 +229,7 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   const instant = await instance.submitVideoGeneration({ ...request, idempotencyKey: 'instant' }, auth);
   assert.equal(instant.status, 'succeeded');
   assert.equal(instant.outputs.length, 1);
-  assert.equal(polls, 1);
+  assert.equal(polls, 2);
   await restarted.withTenantContext(tenant, async manager => {
     const event = await manager.findOneByOrFail(UsageEventEntity, { requestId: instant.requestId });
     assert.equal(event.metadata?.generatedDurationSeconds, 3);
