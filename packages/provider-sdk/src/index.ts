@@ -15,6 +15,26 @@ import type {
   VideoProviderCatalog,
 } from '@lxp/domain';
 
+export function isStoredProviderDestinationAllowed(providerId: ProviderId, access: ProviderAccessConfig): boolean {
+  if (providerId !== 'xai' && providerId !== 'google') return true;
+  const hosts = providerId === 'xai'
+    ? ['api.x.ai']
+    : ['generativelanguage.googleapis.com', 'aiplatform.googleapis.com'];
+  const endpoints = [
+    access.baseUrl,
+    ...Object.entries(access.headers ?? {})
+      .filter(([name]) => name.toLowerCase() === 'x-google-native-base-url')
+      .map(([, value]) => value),
+  ];
+  return endpoints.every(endpoint => {
+    if (!endpoint) return true;
+    if (!URL.canParse(endpoint)) return false;
+    const url = new URL(endpoint);
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+      !url.search && !url.hash && hosts.includes(url.hostname);
+  });
+}
+
 export interface ProviderAccessConfig {
   baseUrl?: string;
   apiKey?: string;
@@ -130,6 +150,7 @@ export interface LlmProviderAdapter {
 }
 
 export {
+  RetryablePreSubmissionError,
   fetchPublicImageReferenceAsDataUrl,
   fetchPublicHttpsMedia,
   parseDataUrlReference,

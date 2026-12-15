@@ -15,7 +15,7 @@ import type {
 import { ModelDiscoveryCache, ProviderHttpError } from '@lxp/provider-sdk';
 import { resolveGoogleCloudAccess } from './cloud-access.js';
 import { buildGoogleImageCatalog } from './image/catalog.js';
-import { GoogleImageApiClient } from './image/api-client.js';
+import { CHAT_WITH_OPTIONAL_REASONING, GoogleImageApiClient } from './image/api-client.js';
 import { GoogleImageEditService } from './image/edit-service.js';
 import { GoogleImageGenerationService } from './image/generation-service.js';
 import { GoogleVideoApiClient } from './video/api-client.js';
@@ -245,7 +245,7 @@ export class GoogleProviderAdapter implements LlmProviderAdapter {
           user: context.userId,
           ...(request.reasoning?.enabled === false &&
           request.model !== undefined &&
-          ['gemini-2.5-flash', 'gemini-2.5-flash-lite'].includes(request.model)
+          CHAT_WITH_OPTIONAL_REASONING.has(request.model)
             ? { reasoning_effort: 'none' }
             : request.reasoning?.effort
               ? { reasoning_effort: request.reasoning.effort }

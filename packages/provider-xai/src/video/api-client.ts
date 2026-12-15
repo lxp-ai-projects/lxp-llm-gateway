@@ -1,5 +1,6 @@
 import {
   validatePublicHttpsImageUrl,
+  RetryablePreSubmissionError,
   fetchPublicHttpsMedia,
   readBoundedResponse,
   parseDataUrlReference,
@@ -93,8 +94,9 @@ export class XAiVideoApiClient {
           !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64) || dataBase64.length % 4 !== 0) throw new Error('Invalid inline media.');
         return;
       }
-      await validatePublicHttpsImageUrl(value, { lookupHostname: this.lookupHostname });
-    } catch {
+      await validatePublicHttpsImageUrl(value, { lookupHostname: this.lookupHostname, timeoutMs: this.requestTimeoutMs });
+    } catch (error) {
+      if (error instanceof RetryablePreSubmissionError) throw error;
       throw new ProviderHttpError('xAI video input requires a public HTTPS URL or a supported bounded data URL.', 400);
     }
   }

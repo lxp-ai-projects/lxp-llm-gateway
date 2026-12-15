@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 
 import type { GatewayVideoGenerationRequest } from '@lxp/contracts';
 import { attachKlingVideoFamilyToModel } from '@lxp/model-family-capabilities';
-import { ProviderHttpError } from '@lxp/provider-sdk';
+import { ProviderHttpError, RetryablePreSubmissionError } from '@lxp/provider-sdk';
 import type {
   LlmProviderAdapter,
   ProviderExecutionContext,
@@ -555,7 +555,9 @@ function createVideoService(options?: {
     listProviders: () => [provider],
   };
 
+  const telemetry = new FakeGatewayTelemetryService();
   return {
+    telemetry,
     provider,
     imageAssets,
     mediaJobs,
@@ -596,7 +598,7 @@ function createVideoService(options?: {
       new FakeIntegrationClientScopeService() as never,
       new FakeTenantModelAccessRuleService() as never,
       (options?.tenantPolicyService ?? new FakeTenantPolicyService()) as never,
-      new FakeGatewayTelemetryService() as never,
+      telemetry as never,
       createTenantRlsService({
         imageAssets,
         mediaJobs,
@@ -1180,8 +1182,29 @@ const sampleRequest = {
   prompt: 'test', idempotencyKey: 'same-attempt',
 } as const;
 
+test('only a known pre-submit DNS failure releases the idempotency key', async () => {
+  const { service, provider } = createVideoService();
+  const submit = provider.submitVideoGeneration.bind(provider);
+  provider.submitVideoGeneration = async () => { throw new RetryablePreSubmissionError('DNS unavailable'); };
+  await assert.rejects(service.submitVideoGeneration(sampleRequest, buildAuthContext()), /DNS unavailable/);
+  provider.submitVideoGeneration = submit;
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  assert.equal(job.status, 'queued');
+  assert.equal(provider.submitCalls, 1);
+});
+
+test('failed submission telemetry preserves the accepted job and prevents resubmission', async () => {
+  const { service, provider, telemetry, mediaJobs } = createVideoService();
+  telemetry.recordVideoSuccess = async () => { throw new Error('audit unavailable'); };
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  assert.ok((await mediaJobs.find())[0]?.providerJobId);
+  assert.equal((await service.submitVideoGeneration(sampleRequest, buildAuthContext())).id, job.id);
+  assert.equal(provider.submitCalls, 1);
+});
+
 test('replaying a rejected submission preserves HTTP 400 and does not submit again', async () => {
-  const { provider, service } = createVideoService();
+  const { provider, service, telemetry } = createVideoService();
+  telemetry.recordVideoFailure = async () => { throw new Error('audit unavailable'); };
   provider.submitVideoGeneration = async () => {
     provider.submitCalls++;
     throw new ProviderHttpError('Invalid video parameters.', 400);

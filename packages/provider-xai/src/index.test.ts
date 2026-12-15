@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { RetryablePreSubmissionError } from '@lxp/provider-sdk';
 import { XaiProviderAdapter } from './index';
 import { XAiVideoApiClient } from './video/api-client.js';
 
@@ -765,6 +766,14 @@ test('xAI ignores malformed discovery snapshots and does not cache invalid modal
   await assert.rejects(adapter.listModels({
     requestId: 'request', userId: 'user', providerAccess: { apiKey: 'fixture' },
   }), /Invalid xAI model listing/);
+});
+
+test('xAI distinguishes temporary DNS failures from unsafe video inputs before submission', async () => {
+  const client = new XAiVideoApiClient('https://api.x.ai/v1', 1000, async () => {
+    throw Object.assign(new Error('temporary lookup failure'), { code: 'EAI_AGAIN' });
+  });
+  await assert.rejects(client.validateVideoInput('https://example.invalid/frame'), RetryablePreSubmissionError);
+  await assert.rejects(client.validateVideoInput('https://127.0.0.1/frame'), { upstreamStatus: 400 });
 });
 
 test('xAI inline video and image inputs require the correct media type and valid base64', async () => {

@@ -29,19 +29,23 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   const previous = process.env.GATEWAY_MEDIA_STORAGE_DIR;
   process.env.GATEWAY_MEDIA_STORAGE_DIR = root;
   const connections: DataSource[] = [];
-  const id = docker('run', '-d', '--rm', '-p', '127.0.0.1::5432',
-    '-e', 'POSTGRES_PASSWORD', 'postgres:17.9-alpine');
-  assert.match(id, /^[a-f0-9]{64}$/);
+  let id = '';
   t.after(async () => {
     try {
-      for (const db of connections) if (db.isInitialized) await db.destroy();
+      try {
+        for (const db of connections) if (db.isInitialized) await db.destroy();
+      } finally {
+        if (/^[a-f0-9]{64}$/.test(id)) docker('stop', '-t', '2', id);
+      }
     } finally {
-      docker('stop', '-t', '2', id);
       if (previous === undefined) delete process.env.GATEWAY_MEDIA_STORAGE_DIR;
       else process.env.GATEWAY_MEDIA_STORAGE_DIR = previous;
       await rm(root, { recursive: true });
     }
   });
+  id = docker('run', '-d', '--rm', '-p', '127.0.0.1::5432',
+    '-e', 'POSTGRES_PASSWORD', 'postgres:17.9-alpine');
+  assert.match(id, /^[a-f0-9]{64}$/);
   const port = Number(docker('port', id, '5432/tcp').split(':')[1]);
   const connect = async (username: string) => {
     const db = new DataSource({
@@ -79,6 +83,7 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   let downloads = 0;
   let polls = 0;
   const bytes = Buffer.from('video fixture');
+  const started = Promise.withResolvers<void>();
   const barrier = Promise.withResolvers<void>();
   const provider = {
     providerId: 'xai', capabilities: { videoGeneration: true },
@@ -87,7 +92,8 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
       return { id: randomUUID(), status: 'queued', outputs: [] };
     },
     getVideoGenerationJob: async () => {
-      if (++polls === 2) barrier.resolve();
+      polls++;
+      started.resolve();
       await barrier.promise;
       return { model: 'provider-version', status: 'succeeded',
         outputs: [{ contentUrl: 'https://vidgen.x.ai/movie', durationSeconds: 7 }] };
@@ -97,7 +103,7 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
       return new Response(bytes).body;
     },
   };
-  const service = (rls: TenantRlsService) => new VideoApplicationService(
+  const service = (rls: TenantRlsService, telemetry = new GatewayTelemetryService(rls)) => new VideoApplicationService(
     { findOne: async () => ({ id: auth.userId }) } as never, {} as never,
     { findOne: async () => ({ userId: auth.userId }) } as never,
     { getProvider: () => provider, listProviders: () => [provider] } as never,
@@ -106,7 +112,7 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
     { assertScope: () => {} } as never,
     { assertVideoModelAllowed: async () => {} } as never,
     { assertVideoRequestAllowed: async () => {} } as never,
-    new GatewayTelemetryService(rls), rls, new MediaStorageService(),
+    telemetry, rls, new MediaStorageService(),
   );
   const db = await connect('video_app');
   const rls = new TenantRlsService(db);
@@ -118,18 +124,25 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   assert.equal(submits, 1);
   const jobId = jobs[0]!.id;
   await rls.withTenantContext(tenant, manager =>
-    manager.update(MediaGenerationJobEntity, jobId, { nextPollAfter: null }));
+    manager.update(MediaGenerationJobEntity, jobId, { nextPollAfter: null, pollAttempts: 119 }));
   await db.destroy();
 
   const pool = await connect('video_app');
   const restarted = new TenantRlsService(pool);
   const instance = service(restarted);
-  const completed = await Promise.all([instance.getJob(jobId, auth), service(restarted).getJob(jobId, auth)]);
+  const pending = instance.getJob(jobId, auth);
+  await started.promise;
+  try {
+    assert.equal((await service(restarted).getJob(jobId, auth)).status, 'queued');
+    assert.equal(polls, 1);
+  } finally {
+    barrier.resolve();
+  }
+  const completed = await pending;
   assert.equal(downloads, 1);
-  assert.equal(polls, 2);
-  assert.deepEqual(completed.map(job => job.status), ['succeeded', 'succeeded']);
-  const assetId = completed[0]!.outputs[0]!.assetId!;
-  assert.equal(completed[1]!.outputs[0]!.assetId, assetId);
+  assert.equal(completed.status, 'succeeded');
+  const assetId = completed.outputs[0]!.assetId!;
+  assert.equal((await instance.getJob(jobId, auth)).outputs[0]!.assetId, assetId);
   assert.equal((await readdir(path.join(root, tenant))).length, 1);
   assert.deepEqual((await service(restarted).getAssetContent(assetId, auth)).data, bytes);
   assert.equal((await instance.submitVideoGeneration(request, auth)).id, jobId);
@@ -168,10 +181,19 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   const instant = await instance.submitVideoGeneration({ ...request, idempotencyKey: 'instant' }, auth);
   assert.equal(instant.status, 'succeeded');
   assert.equal(instant.outputs.length, 1);
-  assert.equal(polls, 2);
+  assert.equal(polls, 1);
   await restarted.withTenantContext(tenant, async manager => {
     const event = await manager.findOneByOrFail(UsageEventEntity, { requestId: instant.requestId });
     assert.equal(event.metadata?.generatedDurationSeconds, 3);
     assert.equal(event.metadata?.providerModel, 'instant');
   });
+  const before = await readdir(path.join(root, tenant));
+  const failing = new GatewayTelemetryService(restarted);
+  failing.recordVideoCompletion = async () => { throw new Error('rollback fixture'); };
+  const rolledBack = await service(restarted, failing).submitVideoGeneration(
+    { ...request, idempotencyKey: 'rollback' }, auth,
+  );
+  assert.equal(rolledBack.status, 'failed');
+  assert.deepEqual(await readdir(path.join(root, tenant)), before);
+  assert.deepEqual((await instance.getAssetContent(assetId, auth)).data, bytes);
 });

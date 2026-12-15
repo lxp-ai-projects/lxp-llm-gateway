@@ -12,6 +12,9 @@ import {
   resolveGoogleCloudAccess,
 } from '../cloud-access.js';
 
+// Models explicitly handled by the adapter's chat reasoning mapping.
+export const CHAT_WITH_OPTIONAL_REASONING = new Set(['gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+
 export class GoogleImageApiClient {
   constructor(
     private readonly openAiBaseUrl: string,
@@ -64,6 +67,14 @@ export class GoogleImageApiClient {
             methods.includes('generateContent') &&
             getGoogleImageModelDescriptor(id)) ||
           video.models.find((entry) => entry.id === id);
+        const operations: NonNullable<ProviderModel['discovery']>['supportedOperations'] =
+          enrichment?.capabilities.supportsVideoGeneration
+            ? ['video-generation']
+            : enrichment
+              ? ['image-generation', 'image-edit']
+              : methods.includes('generateContent') && CHAT_WITH_OPTIONAL_REASONING.has(id)
+                ? ['chat']
+                : undefined;
         models.set(id, {
           id,
           displayName: model.displayName ?? enrichment?.displayName ?? id,
@@ -76,18 +87,8 @@ export class GoogleImageApiClient {
             version: model.version,
             description: model.description,
             apiMethods: methods,
-            supportedOperations: enrichment?.capabilities
-              .supportsVideoGeneration
-              ? ['video-generation']
-              : enrichment
-                ? ['image-generation', 'image-edit']
-                : undefined,
-            executableOperations: enrichment?.capabilities
-              .supportsVideoGeneration
-              ? ['video-generation']
-              : enrichment
-                ? ['image-generation', 'image-edit']
-                : undefined,
+            supportedOperations: operations,
+            executableOperations: operations,
             inputTokenLimit: model.inputTokenLimit,
             outputTokenLimit: model.outputTokenLimit,
           },

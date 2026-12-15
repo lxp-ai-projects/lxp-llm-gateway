@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Agent } from 'undici';
+import { isStoredProviderDestinationAllowed } from '../dist/index.js';
 import {
   fetchPublicImageReferenceAsDataUrl as download,
+  fetchPublicHttpsMedia,
+  RetryablePreSubmissionError,
   pinnedLookup,
   validatePublicHttpsImageUrl,
 } from '../dist/image-reference-utils.js';
@@ -15,6 +18,28 @@ const policy = {
   timeoutMs: 1000,
 };
 const url = 'https://fixture.invalid/input';
+
+test('stored Google access checks every native endpoint header regardless of case', () => {
+  const access = { baseUrl: 'https://generativelanguage.googleapis.com',
+    headers: { 'X-Google-Native-Base-Url': 'https://unapproved.invalid' } };
+  assert.equal(isStoredProviderDestinationAllowed('google', access), false);
+});
+
+test('DNS cancellation and timeout precede any network request', async () => {
+  const stalled = { ...policy, timeoutMs: 10, lookupHostname: () => new Promise(() => {}),
+    fetchWithTimeout: () => assert.fail('unexpected fetch') };
+  const controller = new AbortController();
+  const pending = fetchPublicHttpsMedia(url, { redirect: 'error', signal: controller.signal }, stalled);
+  controller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  const keepAlive = setTimeout(() => {}, 1000);
+  try {
+    await assert.rejects(fetchPublicHttpsMedia(url, { redirect: 'error' }, stalled), { name: 'TimeoutError' });
+    await assert.rejects(validatePublicHttpsImageUrl(url, stalled), RetryablePreSubmissionError);
+  } finally {
+    clearTimeout(keepAlive);
+  }
+});
 
 test('media connections pin the approved addresses, preserving the original HTTPS hostname', async () => {
   const lookup = pinnedLookup('fixture.invalid', publicAnswer);

@@ -310,8 +310,13 @@ test('Gemini Developer discovery follows pagination and preserves metadata', asy
               models: [
                 {
                   name: 'models/unknown-new-model',
+                  supportedGenerationMethods: ['generateContent'],
                   version: '7',
                   inputTokenLimit: 4096,
+                },
+                {
+                  name: 'models/gemini-2.5-flash',
+                  supportedGenerationMethods: ['generateContent'],
                 },
               ],
             },
@@ -330,6 +335,9 @@ test('Gemini Developer discovery follows pagination and preserves metadata', asy
   assert.equal(models[0]?.discovery?.version, '7');
   assert.equal(models[0]?.discovery?.inputTokenLimit, 4096);
   assert.equal(models[0]?.capabilities, undefined);
+  assert.equal(models[0]?.discovery?.supportedOperations, undefined);
+  assert.deepEqual(models[1]?.discovery?.supportedOperations, ['chat']);
+  assert.deepEqual(models[1]?.discovery?.executableOperations, ['chat']);
   const catalog = await adapter.listImageCatalog(context);
   assert.equal(catalog.defaultModelId, 'gemini-2.5-flash-image');
   assert.equal(catalog.models.length, 1);

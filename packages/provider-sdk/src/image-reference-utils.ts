@@ -113,10 +113,34 @@ async function resolvePublicMedia(
   return { parsedUrl, addresses };
 }
 
+export class RetryablePreSubmissionError extends Error {}
+
+async function resolveBeforeDeadline(rawUrl: string, policy: Pick<PublicImageReferencePolicy, 'lookupHostname'>, signal: AbortSignal) {
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    return await Promise.race([resolvePublicMedia(rawUrl, policy), cancelled]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 export async function validatePublicHttpsImageUrl(
-  rawUrl: string, options?: Pick<PublicImageReferencePolicy, 'lookupHostname'>,
+  rawUrl: string, options?: Partial<Pick<PublicImageReferencePolicy, 'lookupHostname' | 'timeoutMs'>>,
 ) {
-  return (await resolvePublicMedia(rawUrl, options)).parsedUrl;
+  const deadline = AbortSignal.timeout(options?.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 90_000);
+  try {
+    return (await resolveBeforeDeadline(rawUrl, options ?? {}, deadline)).parsedUrl;
+  } catch (error) {
+    if (deadline.aborted || ['EAI_AGAIN', 'ETIMEDOUT', 'ESERVFAIL'].includes((error as NodeJS.ErrnoException)?.code ?? '')) {
+      throw new RetryablePreSubmissionError('Temporary DNS failure validating media input.');
+    }
+    throw error;
+  }
 }
 
 export function pinnedLookup(
@@ -140,13 +164,13 @@ export async function fetchPublicHttpsMedia(
   init: RequestInit & { redirect: 'manual' | 'error' },
   policy: Pick<PublicImageReferencePolicy, 'lookupHostname' | 'timeoutMs' | 'fetchWithTimeout'>,
 ) {
-  const { parsedUrl, addresses } = await resolvePublicMedia(rawUrl, policy);
+  const deadline = AbortSignal.timeout(policy.timeoutMs && policy.timeoutMs > 0 ? policy.timeoutMs : 90_000);
+  const signal = init.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
+  const { parsedUrl, addresses } = await resolveBeforeDeadline(rawUrl, policy, signal);
   const lookup = pinnedLookup(parsedUrl.hostname, addresses);
   const dispatcher = new Agent({ connect: { lookup } });
   try {
-    const deadline = AbortSignal.timeout(policy.timeoutMs && policy.timeoutMs > 0 ? policy.timeoutMs : 90_000);
-    const request = { ...init, dispatcher,
-      signal: init.signal ? AbortSignal.any([deadline, init.signal]) : deadline };
+    const request = { ...init, dispatcher, signal };
     return await policy.fetchWithTimeout(parsedUrl.toString(), request, policy.timeoutMs);
   } finally {
     // Graceful close drains the active response, even for streamed video.
