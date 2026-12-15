@@ -9,6 +9,7 @@ import {
   Checkbox,
   Group,
   Image,
+  Loader,
   LoadingOverlay,
   Modal,
   NumberInput,
@@ -23,6 +24,7 @@ import {
   Title,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { gatewayApiClient } from '../../../lib/api-client';
 import { formatDateTime } from '../../../i18n/format';
 import {
   IconCheck,
@@ -44,6 +46,57 @@ import type {
   ProviderModelSummary,
 } from '../../../lib/api-client.types';
 import type { ReturnTypeUseImageLab } from '../use-image-lab.types';
+
+function ReferenceThumbnail({ assetId, src, alt }: { assetId: string; src: string | undefined; alt: string }) {
+  const { t } = useTranslation('image');
+  const [attempt, setAttempt] = useState(src ? 0 : 1);
+  const [preview, setPreview] = useState<string>();
+  const [failed, setFailed] = useState(false);
+
+  // A plain image request can't refresh an expired access cookie. Retry only
+  // through the authenticated asset route, never a URL supplied by a reference.
+  useEffect(() => {
+    if (!attempt) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
+    void gatewayApiClient.getImageAssetContent(assetId, signal)
+      .then(blob => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreview(objectUrl);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [assetId, attempt]);
+
+  if (failed) {
+    return (
+      <Button variant="light" onClick={() => {
+        setPreview(undefined);
+        setFailed(false);
+        setAttempt(value => value + 1);
+      }}>
+        {t('imageRequestForm.retryPreview')}
+      </Button>
+    );
+  }
+  if (attempt && !preview) return <Loader size="sm" />;
+  return (
+    <Image
+      alt={alt}
+      h={120}
+      radius="md"
+      src={preview ?? src}
+      onError={() => attempt ? setFailed(true) : setAttempt(1)}
+    />
+  );
+}
 
 export function ImageRequestForm({
   imageLab,
@@ -143,9 +196,10 @@ export function ImageRequestForm({
     1,
     Math.ceil(filteredReferenceAssets.length / REFERENCE_CATALOG_PAGE_SIZE),
   );
+  const currentPage = Math.min(referenceCatalogPage, referenceCatalogTotalPages);
   const paginatedReferenceAssets = filteredReferenceAssets.slice(
-    (referenceCatalogPage - 1) * REFERENCE_CATALOG_PAGE_SIZE,
-    referenceCatalogPage * REFERENCE_CATALOG_PAGE_SIZE,
+    (currentPage - 1) * REFERENCE_CATALOG_PAGE_SIZE,
+    currentPage * REFERENCE_CATALOG_PAGE_SIZE,
   );
   const referenceLimitReached =
     imageLab.references.length >= imageLab.maxReferenceImages;
@@ -165,6 +219,7 @@ export function ImageRequestForm({
 
   function openReferenceCatalog() {
     setReferenceCatalogOpened(true);
+    void imageLab.assetsQuery.refetch({ cancelRefetch: false });
   }
 
   function closeReferenceCatalog() {
@@ -259,6 +314,14 @@ export function ImageRequestForm({
             />
           </Group>
 
+          {imageLab.assetsQuery.isFetching && <Loader size="sm" />}
+          {imageLab.assetsQuery.isError && (
+            <Alert color="red">
+              <Button variant="light" onClick={() => void imageLab.assetsQuery.refetch()}>
+                {t('imageRequestForm.retryCatalog')}
+              </Button>
+            </Alert>
+          )}
           {paginatedReferenceAssets.length ? (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
               {paginatedReferenceAssets.map((asset) => {
@@ -271,13 +334,12 @@ export function ImageRequestForm({
                 return (
                   <Card key={asset.id} padding="sm" radius="md" withBorder>
                     <Stack gap="xs">
-                      <Image
+                      <ReferenceThumbnail
+                        assetId={asset.id}
                         alt={
                           asset.label ??
                           t('imageRequestForm.uploadedReferenceAsset')
                         }
-                        h={120}
-                        radius="md"
                         src={imageLab.mediaUrl(asset.contentUrl)}
                       />
                       <Text lineClamp={2} size="sm">
@@ -432,21 +494,21 @@ export function ImageRequestForm({
                 );
               })}
             </SimpleGrid>
-          ) : (
+          ) : imageLab.assetsQuery.isSuccess && !imageLab.assetsQuery.isFetching ? (
             <Text c="dimmed" size="sm">
               {t('imageRequestForm.noUploadedReferencesMatchTheCurrentFilters')}
             </Text>
-          )}
+          ) : null}
 
           <Group justify="space-between" wrap="wrap">
             <Text c="dimmed" size="sm">
               {t('imageRequestForm.page')}
-              {referenceCatalogPage} / {referenceCatalogTotalPages}
+              {currentPage} / {referenceCatalogTotalPages}
             </Text>
             <Pagination
               onChange={setReferenceCatalogPage}
               total={referenceCatalogTotalPages}
-              value={referenceCatalogPage}
+              value={currentPage}
             />
             <Button onClick={closeReferenceCatalog} variant="default">
               {t('imageRequestForm.close')}

@@ -12,6 +12,8 @@
   "imageRequestForm.cancelDelete": "Cancelar eliminación",
   "imageRequestForm.cancelDeleteReference": "Cancelar eliminación de referencia",
   "imageRequestForm.deleteReference": "Eliminar referencia",
+  "imageRequestForm.retryPreview": "Volver a cargar la vista previa",
+  "imageRequestForm.retryCatalog": "Volver a cargar las referencias",
   "imageRequestForm.noUploadedReferencesMatchTheCurrentFilters": "Ninguna referencia cargada coincide con los filtros actuales.",
   "imageRequestForm.page": "Página",
   "imageRequestForm.close": "Cerrar",

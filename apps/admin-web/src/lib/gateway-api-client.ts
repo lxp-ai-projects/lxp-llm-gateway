@@ -3,6 +3,7 @@ import {
   chatStreamWithSessionRefresh,
   gatewayApiUrl,
   request,
+  requestBlobWithSessionRefresh,
 } from './api-base';
 import type {
   GatewayChatProviderOptions,
@@ -177,6 +178,15 @@ export const gatewayApiClient = {
     return request<GatewayImageAssetListResponse>(
       `${gatewayControlPlaneUrl}/api/v1/images/assets`,
     );
+  },
+
+  async getImageAssetContent(assetId: string, signal: AbortSignal) {
+    const { blob } = await requestBlobWithSessionRefresh(
+      `${gatewayControlPlaneUrl}/api/v1/images/assets/${encodeURIComponent(assetId)}/content`,
+      { signal, cache: 'no-store', redirect: 'error' },
+      false,
+    );
+    return blob;
   },
 
   async setImageAssetSaved(
