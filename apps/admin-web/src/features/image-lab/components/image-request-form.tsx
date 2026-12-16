@@ -828,19 +828,31 @@ export function ImageRequestForm({
                       >
                         <Group
                           align="flex-start"
-                          justify="space-between"
-                          wrap="nowrap"
+                          gap="xs"
+                          wrap="wrap"
                         >
-                          <Group align="flex-start" wrap="nowrap">
+                          <Group
+                            align="flex-start"
+                            flex="1 1 10rem"
+                            gap="xs"
+                            miw={0}
+                            wrap="nowrap"
+                          >
                             <Image
                               alt={reference.label}
+                              flex="0 0 auto"
                               h={72}
                               radius="md"
                               src={reference.previewUrl}
                               w={72}
                             />
-                            <Stack gap={4}>
-                              <Text lineClamp={2} size="sm">
+                            <Stack gap={4} miw={0}>
+                              <Text
+                                lineClamp={2}
+                                size="sm"
+                                style={{ overflowWrap: 'anywhere' }}
+                                title={reference.label}
+                              >
                                 {reference.label}
                               </Text>
                               <Badge size="sm" variant="light">
@@ -857,7 +869,9 @@ export function ImageRequestForm({
                               label: reference.label,
                             })}
                             color="red"
+                            flex="0 0 auto"
                             leftSection={<IconTrash size={14} />}
+                            ms="auto"
                             onClick={() =>
                               imageLab.removeReference(reference.id)
                             }

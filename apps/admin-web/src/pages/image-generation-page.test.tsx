@@ -901,6 +901,26 @@ test('ImageGenerationPage reuses and deletes uploaded reference assets from the 
   );
 });
 
+test('ImageGenerationPage can remove a selected reference with a long label', async () => {
+  const user = userEvent.setup();
+  const referenceUrl =
+    'https://example.com/openart-image_1794374034699_36529c7e_1794374035395_460bdae0.png';
+  renderWithProviders(<ImageGenerationPage />);
+
+  const input = await screen.findByTestId('image-reference-url-input');
+  fireEvent.change(input, { target: { value: referenceUrl } });
+  await user.click(screen.getByTestId('image-add-reference-url'));
+  await screen.findByText('Selected reference (1)');
+  await user.click(screen.getByTestId('selected-references-accordion'));
+
+  expect(screen.getByTitle(referenceUrl)).toBeInTheDocument();
+  await user.click(
+    await screen.findByRole('button', { name: `Remove ${referenceUrl}` }),
+  );
+  expect(screen.queryByTitle(referenceUrl)).not.toBeInTheDocument();
+  expect(deleteImageAssetMock).not.toHaveBeenCalled();
+});
+
 test('ImageGenerationPage renames uploaded reference assets from the catalog', async () => {
   const user = userEvent.setup();
   renderWithProviders(<ImageGenerationPage />);
