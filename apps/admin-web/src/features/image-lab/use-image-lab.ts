@@ -11,6 +11,7 @@ import type {
   ProviderModelSummary,
 } from '../../lib/api-client.types';
 import { createClientId } from '../../lib/id';
+import { removeReferenceMentions } from '../../lib/reference-mentions';
 import type { ImageReferenceDraft } from './types';
 import { resolveImageFormDefaults } from './image-form-defaults';
 import { buildImageRequestPayload } from './image-request';
@@ -384,11 +385,8 @@ export function useImageLab() {
   const deleteAssetMutation = useMutation({
     mutationFn: (assetId: string) => gatewayApiClient.deleteImageAsset(assetId),
     onSuccess: (_, assetId) => {
-      setReferences((current) =>
-        current.filter(
-          (reference) =>
-            reference.kind !== 'asset' || reference.assetId !== assetId,
-        ),
+      removeSelectedReferences(
+        (reference) => reference.kind === 'asset' && reference.assetId === assetId,
       );
       void queryClient.invalidateQueries({ queryKey: ['image-assets'] });
       void queryClient.invalidateQueries({ queryKey: ['image-history'] });
@@ -449,9 +447,16 @@ export function useImageLab() {
   }
 
   function removeReference(referenceId: string) {
-    setReferences((current) =>
-      current.filter((reference) => reference.id !== referenceId),
+    removeSelectedReferences((reference) => reference.id === referenceId);
+  }
+
+  function removeSelectedReferences(matches: (reference: ImageReferenceDraft) => boolean) {
+    const removed = references.flatMap((reference, index) =>
+      matches(reference) ? [index + 1] : [],
     );
+    if (!removed.length) return;
+    setPrompt((current) => removeReferenceMentions(current, removed));
+    setReferences((current) => current.filter((reference) => !matches(reference)));
   }
 
   async function deleteReferenceAsset(assetId: string) {

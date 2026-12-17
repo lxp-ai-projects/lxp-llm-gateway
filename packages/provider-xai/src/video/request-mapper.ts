@@ -3,6 +3,7 @@ import {
   ProviderHttpError,
   type CanonicalVideoGenerationRequest,
 } from '@lxp/provider-sdk';
+import { mapXAiImageMentions } from '../reference-prompt.js';
 import {
   XAI_VIDEO_15,
   XAI_VIDEO_ASPECT_RATIOS,
@@ -238,7 +239,9 @@ export async function buildXAiVideoGenerationRequest(
     endpoint: '/videos/generations',
     body: {
       model,
-      prompt: request.prompt,
+      prompt: referenceMode
+        ? mapXAiImageMentions(request.prompt, references.length, first ? 1 : 0)
+        : request.prompt,
       ...(duration !== undefined && { duration }),
       ...(resolution && { resolution }),
       ...(aspectRatio && { aspect_ratio: aspectRatio }),

@@ -456,6 +456,29 @@ test('ImageGenerationPage renders providers and fields from the backend image ca
   expect(screen.getByText('10 items per page')).toBeInTheDocument();
 });
 
+test('ImageGenerationPage inserts a selected reference mention by keyboard', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ImageGenerationPage />);
+  const referenceInput = await screen.findByTestId('image-reference-url-input');
+  for (const name of ['first', 'second']) {
+    fireEvent.change(referenceInput, { target: { value: `https://example.com/${name}.png` } });
+    await user.click(screen.getByTestId('image-add-reference-url'));
+  }
+
+  const prompt = screen.getByTestId('image-prompt-input');
+  await user.click(prompt);
+  fireEvent.change(prompt, { target: { value: 'Use @' } });
+  await screen.findByRole('option', { name: /@image2/ });
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(prompt).toHaveValue('Use @image2 ');
+  expect(prompt).toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Selected reference images' })).not.toBeInTheDocument();
+
+  await user.click(screen.getByTestId('selected-references-accordion'));
+  await user.click(await screen.findByRole('button', { name: 'Remove https://example.com/first.png' }));
+  expect(prompt).toHaveValue('Use @image1 ');
+});
+
 test('ImageGenerationPage restores the saved mobile draft after a refresh-like remount', async () => {
   window.localStorage.setItem(
     IMAGE_LAB_DRAFT_STORAGE_KEY,

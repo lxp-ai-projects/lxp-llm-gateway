@@ -459,6 +459,26 @@ test('VideoGenerationPage shows submission progress while the provider request i
   ).toBeInTheDocument();
 });
 
+test('VideoGenerationPage inserts a selected reference mention by mouse', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<VideoGenerationPage />);
+  const referenceInput = await screen.findByTestId('video-reference-url-input');
+  for (const name of ['first', 'second']) {
+    fireEvent.change(referenceInput, { target: { value: `https://example.com/${name}.png` } });
+    await user.click(screen.getByTestId('video-add-reference-url'));
+  }
+
+  const prompt = screen.getByTestId('video-prompt-input');
+  await user.click(prompt);
+  fireEvent.change(prompt, { target: { value: 'Use @ for the opening' } });
+  (prompt as HTMLTextAreaElement).setSelectionRange(5, 5);
+  fireEvent.select(prompt);
+  await user.click(await screen.findByRole('option', { name: /@image2/ }));
+  expect(prompt).toHaveValue('Use @image2 for the opening');
+  expect(prompt).toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Selected reference images' })).not.toBeInTheDocument();
+});
+
 test('VideoGenerationPage restores the saved draft after a remount-like refresh', async () => {
   window.localStorage.setItem(
     VIDEO_LAB_DRAFT_STORAGE_KEY,

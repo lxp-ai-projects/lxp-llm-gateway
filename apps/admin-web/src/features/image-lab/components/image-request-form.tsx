@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { ReferencePromptInput } from '../../../components/reference-prompt-input';
 import {
   Accordion,
   ActionIcon,
@@ -19,7 +20,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Textarea,
   Tooltip,
   Title,
 } from '@mantine/core';
@@ -581,14 +581,11 @@ export function ImageRequestForm({
               </Accordion.Control>
               <Accordion.Panel>
                 <Stack gap="md">
-                  <Textarea
-                    autosize
+                  <ReferencePromptInput
                     data-testid="image-prompt-input"
                     label={t('imageRequestForm.prompt')}
-                    minRows={5}
-                    onChange={(event) =>
-                      imageLab.setPrompt(event.currentTarget.value)
-                    }
+                    onChange={imageLab.setPrompt}
+                    references={imageLab.references}
                     value={imageLab.prompt}
                   />
 

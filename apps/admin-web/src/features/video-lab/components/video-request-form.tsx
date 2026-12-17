@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { ReferencePromptInput } from '../../../components/reference-prompt-input';
 import {
   Alert,
   Badge,
@@ -13,7 +14,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Textarea,
   Title,
   Checkbox,
 } from '@mantine/core';
@@ -317,12 +317,11 @@ export function VideoRequestForm({
             </Card>
           ) : null}
 
-          <Textarea
-            autosize
+          <ReferencePromptInput
             data-testid="video-prompt-input"
             label={t('videoRequestForm.prompt')}
-            minRows={5}
-            onChange={(event) => videoLab.setPrompt(event.currentTarget.value)}
+            onChange={videoLab.setPrompt}
+            references={videoLab.references}
             placeholder={t(
               'videoRequestForm.describeTheMotionCameraMovementSubjectAnd',
             )}

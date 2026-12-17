@@ -6,9 +6,10 @@ import { buildXAiVideoGenerationRequest } from './request-mapper.js';
 test('Video 1.5 maps pinned frames, keyframes and preset voices', async () => {
   const mapped = await buildXAiVideoGenerationRequest({
     model: 'grok-imagine-video-1.5',
-    prompt: 'A character tells a story',
+    prompt: '@image1 tells a story',
     resolution: '720p',
     durationSeconds: 6,
+    referenceImages: [{ type: 'image_url', url: 'https://example.com/character.png' }],
     frameImages: [
       {
         frameType: 'first_frame',
@@ -30,11 +31,12 @@ test('Video 1.5 maps pinned frames, keyframes and preset voices', async () => {
   });
   assert.deepEqual(mapped.body, {
     model: 'grok-imagine-video-1.5',
-    prompt: 'A character tells a story',
+    prompt: '<IMAGE_1> tells a story',
     resolution: '720p',
     duration: 6,
     image: { url: 'https://example.com/start.png' },
     last_frame: { url: 'https://example.com/end.png' },
+    reference_images: [{ url: 'https://example.com/character.png' }],
     keyframes: [
       { image: { url: 'https://example.com/middle.png' }, timestamp_s: 3 },
     ],
@@ -107,10 +109,10 @@ test('buildXAiVideoGenerationRequest maps image-to-video requests to image paylo
   });
 });
 
-test('buildXAiVideoGenerationRequest maps reference-to-video requests to reference_images payloads', async () => {
+test('buildXAiVideoGenerationRequest maps references and prompt mentions in request order', async () => {
   const mapped = await buildXAiVideoGenerationRequest({
     model: 'grok-imagine-video',
-    prompt: 'Blend these references into a cinematic video',
+    prompt: 'Blend @image2 with @image1',
     referenceImages: [
       {
         type: 'image_url',
@@ -127,7 +129,7 @@ test('buildXAiVideoGenerationRequest maps reference-to-video requests to referen
     endpoint: '/videos/generations',
     body: {
       model: 'grok-imagine-video',
-      prompt: 'Blend these references into a cinematic video',
+      prompt: 'Blend <IMAGE_1> with <IMAGE_0>',
       reference_images: [
         { url: 'https://example.com/reference-1.png' },
         { url: 'https://example.com/reference-2.png' },

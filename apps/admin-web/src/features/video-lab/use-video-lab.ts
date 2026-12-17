@@ -8,6 +8,7 @@ import {
 
 import { adminApiUrl, gatewayApiClient } from '../../lib/api-client';
 import { getLocalizedErrorMessage } from '../../i18n/errors';
+import { removeReferenceMentions } from '../../lib/reference-mentions';
 import type {
   GatewayImageAssetSummary,
   GatewayVideoGenerationJob,
@@ -604,6 +605,9 @@ export function useVideoLab() {
 
   function removeReference(referenceId: string) {
     setRequestError(null);
+    const index = references.findIndex((reference) => reference.id === referenceId);
+    if (index < 0) return;
+    setPrompt((current) => removeReferenceMentions(current, [index + 1]));
     setReferences((current) =>
       current.filter((reference) => reference.id !== referenceId),
     );
