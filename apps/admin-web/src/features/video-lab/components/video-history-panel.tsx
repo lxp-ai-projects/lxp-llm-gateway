@@ -69,7 +69,7 @@ export function VideoHistoryPanel({
                         {t('videoHistoryPanel.loadInResults')}
                       </Button>
                       <Button
-                        disabled={!job.request}
+                        disabled={!isTerminalStatus(job.status) || !job.request}
                         loading={videoLab.generateMutation.isPending}
                         onClick={() => void videoLab.retryJob(job)}
                         size="xs"

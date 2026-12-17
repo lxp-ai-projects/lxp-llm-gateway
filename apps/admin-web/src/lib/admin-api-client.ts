@@ -646,6 +646,7 @@ export const adminApiClient = {
       label?: string;
       apiToken?: string;
       baseUrl?: string;
+      isActive?: boolean;
     },
   ): Promise<ProviderCredentialSummary> {
     return request<ProviderCredentialSummary>(

@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 
 import type { GatewayVideoGenerationRequest } from '@lxp/contracts';
 import { attachKlingVideoFamilyToModel } from '@lxp/model-family-capabilities';
+import { ProviderHttpError, RetryablePreSubmissionError } from '@lxp/provider-sdk';
 import type {
   LlmProviderAdapter,
   ProviderExecutionContext,
@@ -332,6 +333,8 @@ class FakeGatewayTelemetryService {
 
   async recordVideoSuccess(): Promise<void> {}
 
+  async recordVideoCompletion(): Promise<void> {}
+
   async recordVideoFailure(): Promise<void> {}
 }
 
@@ -552,7 +555,9 @@ function createVideoService(options?: {
     listProviders: () => [provider],
   };
 
+  const telemetry = new FakeGatewayTelemetryService();
   return {
+    telemetry,
     provider,
     imageAssets,
     mediaJobs,
@@ -593,7 +598,7 @@ function createVideoService(options?: {
       new FakeIntegrationClientScopeService() as never,
       new FakeTenantModelAccessRuleService() as never,
       (options?.tenantPolicyService ?? new FakeTenantPolicyService()) as never,
-      new FakeGatewayTelemetryService() as never,
+      telemetry as never,
       createTenantRlsService({
         imageAssets,
         mediaJobs,
@@ -1091,7 +1096,7 @@ test('VideoApplicationService rejects unsupported Kling-family requests before c
 test('VideoApplicationService returns a failed job when provider submission fails', async () => {
   const { service, provider, mediaJobs } = createVideoService();
   provider.submitVideoGeneration = async () => {
-    throw new Error('Provider rejected the video request.');
+    throw new ProviderHttpError('Provider rejected the video request.', 422);
   };
 
   const job = await service.submitVideoGeneration(
@@ -1107,6 +1112,27 @@ test('VideoApplicationService returns a failed job when provider submission fail
   assert.equal(job.error, 'Provider rejected the video request.');
   assert.equal((await mediaJobs.find())[0]?.status, 'failed');
   assert.ok((await mediaJobs.find())[0]?.failedAt);
+});
+
+test('VideoApplicationService omits retry data after ambiguous submission', async () => {
+  const { service, provider } = createVideoService();
+  let submissions = 0;
+  provider.submitVideoGeneration = async () => {
+    submissions += 1;
+    throw new Error('Connection closed before acknowledgement.');
+  };
+  const request = {
+    providerId: 'openrouter',
+    model: 'openrouter/kling-v1',
+    prompt: 'A rainy street at night',
+    idempotencyKey: 'ambiguous-video',
+  } as const;
+  const first = await service.submitVideoGeneration(request, buildAuthContext());
+  const replay = await service.submitVideoGeneration(request, buildAuthContext());
+  assert.equal(first.providerMetadata?.submissionOutcome, 'unknown');
+  assert.equal(first.request, undefined);
+  assert.equal(replay.id, first.id);
+  assert.equal(submissions, 1);
 });
 
 test('VideoApplicationService reads back stored application-owned video assets', async () => {
@@ -1149,4 +1175,92 @@ test('VideoApplicationService reads back stored application-owned video assets',
   assert.equal(assetContent.mimeType, 'video/mp4');
   assert.equal(assetContent.data.toString('utf8'), 'video-bytes');
   assert.equal(mediaStorageService.readCalls, 1);
+});
+
+const sampleRequest = {
+  providerId: 'openrouter', model: 'openrouter/kling-v1',
+  prompt: 'test', idempotencyKey: 'same-attempt',
+} as const;
+
+test('only a known pre-submit DNS failure releases the idempotency key', async () => {
+  const { service, provider } = createVideoService();
+  const submit = provider.submitVideoGeneration.bind(provider);
+  provider.submitVideoGeneration = async () => { throw new RetryablePreSubmissionError('DNS unavailable'); };
+  await assert.rejects(service.submitVideoGeneration(sampleRequest, buildAuthContext()), /DNS unavailable/);
+  provider.submitVideoGeneration = submit;
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  assert.equal(job.status, 'queued');
+  assert.equal(provider.submitCalls, 1);
+});
+
+test('failed submission telemetry preserves the accepted job and prevents resubmission', async () => {
+  const { service, provider, telemetry, mediaJobs } = createVideoService();
+  telemetry.recordVideoSuccess = async () => { throw new Error('audit unavailable'); };
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  assert.ok((await mediaJobs.find())[0]?.providerJobId);
+  assert.equal((await service.submitVideoGeneration(sampleRequest, buildAuthContext())).id, job.id);
+  assert.equal(provider.submitCalls, 1);
+});
+
+test('replaying a rejected submission preserves HTTP 400 and does not submit again', async () => {
+  const { provider, service, telemetry } = createVideoService();
+  telemetry.recordVideoFailure = async () => { throw new Error('audit unavailable'); };
+  provider.submitVideoGeneration = async () => {
+    provider.submitCalls++;
+    throw new ProviderHttpError('Invalid video parameters.', 400);
+  };
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(service.submitVideoGeneration(sampleRequest, buildAuthContext()),
+      { status: 400, message: 'Invalid video parameters.' });
+  }
+  assert.equal(provider.submitCalls, 1);
+});
+
+test('polling honors long Retry-After and retries timeouts up to the terminal attempt', async () => {
+  const { service, provider, mediaJobs } = createVideoService();
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  const [row] = await mediaJobs.find();
+  const start = Date.now();
+  provider.getVideoGenerationJob = async () => {
+    provider.pollCalls++;
+    if (provider.pollCalls === 1) throw new ProviderHttpError('Rate limited', 429, { retryAfterMs: 301000 });
+    throw new ProviderHttpError('timeout', 504);
+  };
+  const due = async (pollAttempts: number) => {
+    await mediaJobs.save({ ...row, nextPollAfter: null, pollAttempts });
+    return service.getJob(job.id, buildAuthContext());
+  };
+  assert.equal((await due(0)).status, 'queued');
+  assert.ok((await mediaJobs.find())[0]!.nextPollAfter!.getTime() >= start + 301000);
+  await service.getJob(job.id, buildAuthContext());
+  assert.equal(provider.pollCalls, 1);
+  assert.equal((await due(118)).status, 'queued');
+  assert.equal((await due(119)).status, 'failed');
+  assert.equal((await service.getJob(job.id, buildAuthContext())).status, 'failed');
+  assert.equal(provider.pollCalls, 3);
+  assert.equal(provider.submitCalls, 1);
+});
+
+test('an oversized artifact fails terminally without an asset or repeated download', async () => {
+  const { service, provider, mediaJobs, mediaAssets } = createVideoService();
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  const [row] = await mediaJobs.find();
+  await mediaJobs.save({ ...row, nextPollAfter: null });
+  const chunk = new Uint8Array(1024 * 1024);
+  provider.downloadVideoOutput = async () => {
+    provider.downloadCalls++;
+    return new ReadableStream({ pull(controller) { controller.enqueue(chunk); } });
+  };
+  assert.equal((await service.getJob(job.id, buildAuthContext())).status, 'failed');
+  assert.equal((await service.getJob(job.id, buildAuthContext())).status, 'failed');
+  assert.equal(provider.downloadCalls, 1);
+  assert.equal((await mediaAssets.find()).length, 0);
+});
+
+test('unsupported cancellation preserves the running provider job', async () => {
+  const { service, provider, mediaJobs } = createVideoService();
+  const job = await service.submitVideoGeneration(sampleRequest, buildAuthContext());
+  Object.assign(provider, { cancelVideoGeneration: undefined });
+  await assert.rejects(service.cancelJob(job.id, buildAuthContext()), /unavailable/);
+  assert.equal((await mediaJobs.find())[0]?.status, 'queued');
 });

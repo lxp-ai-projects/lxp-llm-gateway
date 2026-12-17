@@ -1,3 +1,4 @@
+import { parseMediaResolution } from '@lxp/domain';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -2461,6 +2462,9 @@ export class AdminService {
     maxResolution?: string | null;
     priority?: number;
   }) {
+    if (dto.maxResolution?.trim() && !parseMediaResolution(dto.maxResolution)) {
+      throw new BadRequestException('Invalid maximum resolution. Use a supported tier, video resolution or WIDTHxHEIGHT.');
+    }
     return {
       providerId: dto.providerId.trim() as ProviderId,
       modelPattern: dto.modelPattern.trim(),

@@ -1,3 +1,4 @@
+export { parseMediaResolution } from './media-resolution.js';
 export const PROVIDER_IDS = [
   'nanogpt',
   'openrouter',
@@ -143,6 +144,7 @@ export interface ImageAspectRatioOption {
 export interface ImageResolutionOption {
   value: string;
   label: string;
+  requiresExternalStorage?: boolean;
 }
 
 export interface ImageOutputFormatOption {

@@ -88,3 +88,14 @@ test('buildGoogleImageEditRequest inlines remote image references as base64 part
     },
   });
 });
+
+test('Google edits enforce inline budgets on resolved data URLs before dispatch', async () => {
+  await assert.rejects(buildGoogleImageEditRequest({
+    prompt: 'Edit', images: [{ type: 'data_url', url: 'data:image/png;base64,YWJjZA==' }],
+  }, resolveGoogleImageModelDescriptor('gemini-nano-banana-3'), {
+    lookupHostname: async () => [],
+    fetchWithTimeout: async () => { throw new Error('unexpected download'); },
+    timeoutMs: 1000,
+    maxInlineReferenceBytes: 3,
+  }), /size limit/);
+});

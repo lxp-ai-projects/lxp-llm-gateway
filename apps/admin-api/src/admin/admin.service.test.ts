@@ -867,6 +867,9 @@ test('AdminService creates, lists, updates, and deletes tenant model access rule
   );
   assert.equal(updatedRule.effect, 'allow');
   assert.equal(updatedRule.maxResolution, '1024x1024');
+  await assert.rejects(service.updateTenantModelAccessRule(
+    actor.activeTenantId, createdRule.id, { maxResolution: '1080pp' },
+  ), /Invalid maximum resolution/);
 
   const deletedResult = await service.deleteTenantModelAccessRule(
     actor.activeTenantId,

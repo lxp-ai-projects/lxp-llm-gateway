@@ -1104,3 +1104,20 @@ test('ImageApplicationService rejects image generation when tenant quota policy 
     /monthly image request limit/i,
   );
 });
+
+test('image history retains external storage references without inventing downloadable assets', async () => {
+  const { service, provider, imageAssets } = createImageService();
+  const storageUri = 'gs://fixture/Renders/result.png';
+  Object.assign(provider, {
+    generateImage: async (_request: unknown, context: ProviderExecutionContext) => ({
+      requestId: context.requestId, providerId: 'xai', model: 'grok-imagine-image',
+      images: [{ storageUri, mimeType: 'image/png' }],
+    }),
+  });
+  await service.generateImage({ prompt: 'test', model: 'grok-imagine-image', providerId: 'xai' }, buildAuthContext());
+  const history = await service.listHistory(1, buildAuthContext());
+  assert.deepEqual(history.items[0]?.providerMetadata?.storageOutputs, [
+    { index: 0, storageUri, mimeType: 'image/png' },
+  ]);
+  assert.equal((await imageAssets.find()).length, 0);
+});

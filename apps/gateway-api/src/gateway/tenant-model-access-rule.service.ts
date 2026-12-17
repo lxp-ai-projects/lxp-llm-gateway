@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { GatewayImageCatalogProvider } from '@lxp/contracts';
-import type { ProviderId } from '@lxp/domain';
+import { parseMediaResolution, type ProviderId } from '@lxp/domain';
 import type { ProviderModel } from '@lxp/provider-sdk';
 import { Repository } from 'typeorm';
 
@@ -80,8 +80,7 @@ export class TenantModelAccessRuleService {
 
     if (
       rule?.maxResolution &&
-      params.resolution &&
-      this.isResolutionAboveLimit(params.resolution, rule.maxResolution)
+      (!params.resolution || this.isResolutionAboveLimit(params.resolution, rule.maxResolution))
     ) {
       throw new ModelAccessLimitException(
         `Image requests for ${params.providerId}/${params.model} cannot exceed resolution ${rule.maxResolution} for this tenant.`,
@@ -111,8 +110,7 @@ export class TenantModelAccessRuleService {
     if (
       rule?.maxDurationSeconds !== null &&
       rule?.maxDurationSeconds !== undefined &&
-      typeof params.durationSeconds === 'number' &&
-      params.durationSeconds > rule.maxDurationSeconds
+      (typeof params.durationSeconds !== 'number' || params.durationSeconds > rule.maxDurationSeconds)
     ) {
       throw new ModelAccessLimitException(
         `Video requests for ${params.providerId}/${params.model} cannot exceed ${rule.maxDurationSeconds} second(s) for this tenant.`,
@@ -121,8 +119,7 @@ export class TenantModelAccessRuleService {
 
     if (
       rule?.maxResolution &&
-      params.resolution &&
-      this.isResolutionAboveLimit(params.resolution, rule.maxResolution)
+      (!params.resolution || this.isResolutionAboveLimit(params.resolution, rule.maxResolution))
     ) {
       throw new ModelAccessLimitException(
         `Video requests for ${params.providerId}/${params.model} cannot exceed resolution ${rule.maxResolution} for this tenant.`,
@@ -130,19 +127,21 @@ export class TenantModelAccessRuleService {
     }
   }
 
-  async filterTextModels(
+  async filterDiscoveredModels(
     tenantId: string,
     providerId: ProviderId,
     models: ProviderModel[],
   ): Promise<ProviderModel[]> {
-    const rules = await this.listMatchingRules(tenantId, providerId, 'text');
-    if (!rules.length) {
-      return models;
-    }
-
-    return models.filter((model) => {
-      const rule = this.pickEffectiveRule(rules, model.id);
-      return rule?.effect !== 'deny';
+    const groups = await Promise.all((['text', 'image', 'video'] as const).map(async capability =>
+      [capability, await this.listMatchingRules(tenantId, providerId, capability)] as const,
+    ));
+    const rules = Object.fromEntries(groups);
+    return models.filter(model => {
+      const operations = model.discovery?.supportedOperations ?? [];
+      const scopes = operations.length ? operations.map(operation =>
+        operation.startsWith('video-') ? 'video' : operation.startsWith('image-') ? 'image' : 'text',
+      ) : ['text'];
+      return scopes.every(scope => this.pickEffectiveRule(rules[scope]!, model.id)?.effect !== 'deny');
     });
   }
 
@@ -289,26 +288,12 @@ export class TenantModelAccessRuleService {
     requestedResolution: string,
     maxResolution: string,
   ): boolean {
-    const requested = this.parseResolution(requestedResolution);
-    const max = this.parseResolution(maxResolution);
-    if (!requested || !max) {
-      return false;
+    const requested = parseMediaResolution(requestedResolution);
+    const max = parseMediaResolution(maxResolution);
+    if (!requested || !max) return true;
+    if (requested.explicit && max.explicit) {
+      return requested.width > max.width || requested.height > max.height;
     }
-
-    return requested.width > max.width || requested.height > max.height;
-  }
-
-  private parseResolution(
-    resolution: string,
-  ): { width: number; height: number } | null {
-    const match = /^(\d{2,5})x(\d{2,5})$/i.exec(resolution.trim());
-    if (!match) {
-      return null;
-    }
-
-    return {
-      width: Number(match[1]),
-      height: Number(match[2]),
-    };
+    return requested.width * requested.height > max.width * max.height;
   }
 }

@@ -8,6 +8,7 @@ import {
 
 import { adminApiUrl, gatewayApiClient } from '../../lib/api-client';
 import { getLocalizedErrorMessage } from '../../i18n/errors';
+import { removeReferenceMentions } from '../../lib/reference-mentions';
 import type {
   GatewayImageAssetSummary,
   GatewayVideoGenerationJob,
@@ -34,6 +35,29 @@ type VideoLabDraft = {
   references?: VideoReferenceDraft[];
   activeJobId?: string;
 };
+
+function videoChoices(capabilities: VideoModelSummary['capabilities'], count: number) {
+  const limits = count > 1 ? capabilities?.multiImageLimits : undefined;
+  const durations = capabilities?.supportedVideoDurations?.filter(
+    (option) => !limits || option.value <= limits.maxDurationSeconds,
+  );
+  const resolutions = capabilities?.supportedVideoResolutions?.filter(
+    (option) => !limits || limits.resolutions.includes(option.value),
+  );
+  return {
+    durations,
+    resolutions,
+    invalid: (request: GatewayVideoRetryRequest) => Boolean(
+      (count > (capabilities?.maxReferenceImagesPerRequest ?? Infinity)) ||
+      (request.durationSeconds !== undefined && durations?.length &&
+        !durations.some((option) => option.value === request.durationSeconds)) ||
+      (request.resolution && resolutions?.length &&
+        !resolutions.some((option) => option.value === request.resolution)) ||
+      (request.aspectRatio && count === 1 && capabilities?.singleImageInheritsAspectRatio &&
+        !request.frameImages?.length && !request.providerOptions)
+    ),
+  };
+}
 
 class VideoLabValidationError extends Error {
   constructor(readonly translationKey: string) {
@@ -147,6 +171,9 @@ export function useVideoLab() {
     capabilities?.supportsVideoReferenceImages !== false;
   const supportsAudioGeneration =
     capabilities?.supportsVideoAudioGeneration === true;
+  const sourceAspectRatio =
+    capabilities?.singleImageInheritsAspectRatio === true && references.length === 1;
+  const choices = videoChoices(capabilities, references.length);
   const currentMode = normalizeVideoGenerationMode({
     referenceImages: references.map<GatewayVideoReference>((reference) =>
       reference.kind === 'asset'
@@ -166,7 +193,7 @@ export function useVideoLab() {
       model: modelId || undefined,
       prompt,
       durationSeconds: parseNumericValue(durationSeconds),
-      aspectRatio: aspectRatio || undefined,
+      aspectRatio: sourceAspectRatio ? undefined : aspectRatio || undefined,
       resolution: resolution || undefined,
       size: size || undefined,
       generateAudio: supportsAudioGeneration ? generateAudio : undefined,
@@ -214,7 +241,7 @@ export function useVideoLab() {
       model: modelId,
       prompt: prompt.trim(),
       durationSeconds: parseNumericValue(durationSeconds),
-      aspectRatio: aspectRatio || undefined,
+      aspectRatio: sourceAspectRatio ? undefined : aspectRatio || undefined,
       resolution: resolution || undefined,
       size: size || undefined,
       generateAudio: supportsAudioGeneration ? generateAudio : undefined,
@@ -373,6 +400,10 @@ export function useVideoLab() {
         throw new VideoLabValidationError(
           'videoRequestForm.errors.referenceImagesUnsupported',
         );
+      }
+
+      if (videoChoices(retryCapabilities, request.referenceImages?.length ?? 0).invalid(request)) {
+        throw new VideoLabValidationError('videoRequestForm.errors.invalidOptions');
       }
 
       if (retryFamily && !retryFamilyValidation.ok) {
@@ -574,6 +605,9 @@ export function useVideoLab() {
 
   function removeReference(referenceId: string) {
     setRequestError(null);
+    const index = references.findIndex((reference) => reference.id === referenceId);
+    if (index < 0) return;
+    setPrompt((current) => removeReferenceMentions(current, [index + 1]));
     setReferences((current) =>
       current.filter((reference) => reference.id !== referenceId),
     );
@@ -635,10 +669,15 @@ export function useVideoLab() {
     models,
     selectedProvider,
     selectedModel,
-    capabilities,
+    capabilities: {
+      ...capabilities,
+      supportedVideoResolutions: choices.resolutions,
+      supportedVideoDurations: choices.durations,
+    },
     family,
     currentMode,
     familyValidation,
+    invalidOptions: choices.invalid(buildRequestFromForm()),
     providerId,
     setProviderId,
     modelId,

@@ -37,6 +37,7 @@ export class OpenRouterProviderAdapter implements LlmProviderAdapter {
   } as const;
 
   private readonly baseUrl: string;
+  readonly videoPollTimeoutMs: number;
   private readonly requestTimeoutMs: number;
   private readonly imageApiClient: OpenRouterImageApiClient;
   private readonly imageGenerationService: OpenRouterImageGenerationService;
@@ -52,6 +53,7 @@ export class OpenRouterProviderAdapter implements LlmProviderAdapter {
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.requestTimeoutMs = requestTimeoutMs;
+    this.videoPollTimeoutMs = requestTimeoutMs;
     this.imageApiClient = new OpenRouterImageApiClient(
       this.baseUrl,
       this.requestTimeoutMs,
@@ -440,7 +442,7 @@ export class OpenRouterProviderAdapter implements LlmProviderAdapter {
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new Error(`OpenRouter request timed out after ${timeoutMs} ms.`);
+        throw new Error(`OpenRouter request timed out after ${timeoutMs} ms.`, { cause: error });
       }
 
       throw error;

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { ProviderId } from '@lxp/domain';
-import type { ProviderAccessConfig } from '@lxp/provider-sdk';
+import { isStoredProviderDestinationAllowed, type ProviderAccessConfig } from '@lxp/provider-sdk';
 import { IsNull, Repository } from 'typeorm';
 
 import { ProviderEntity } from '../persistence/entities/provider.entity';
@@ -171,6 +171,7 @@ export class ProviderCredentialService {
         );
       }
 
+      this.assertStoredProviderDestination(providerId, tenantCredentialAccess);
       return {
         providerAccess: tenantCredentialAccess,
         credentialScopeUsed: 'tenant',
@@ -191,7 +192,16 @@ export class ProviderCredentialService {
       );
     }
 
+    if (resolvedProviderAccess.credentialScopeUsed !== 'platform') {
+      this.assertStoredProviderDestination(providerId, resolvedProviderAccess.providerAccess);
+    }
     return resolvedProviderAccess;
+  }
+
+  private assertStoredProviderDestination(providerId: ProviderId, access: ProviderAccessConfig): void {
+    if (!isStoredProviderDestinationAllowed(providerId, access)) {
+      throw new BadRequestException(`Stored ${providerId} credentials require an official HTTPS provider endpoint.`);
+    }
   }
 
   private decryptProviderAccess(

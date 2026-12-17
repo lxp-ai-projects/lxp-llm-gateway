@@ -6,8 +6,8 @@
     "@lxp/contracts": "workspace:*",
     "@lxp/domain": "workspace:*",
     "@lxp/model-family-capabilities": "workspace:*",
-    "@lxp/provider-augure": "workspace:*",
     "@lxp/provider-anthropic": "workspace:*",
+    "@lxp/provider-augure": "workspace:*",
     "@lxp/provider-deepseek": "workspace:*",
     "@lxp/provider-google": "workspace:*",
     "@lxp/provider-groq": "workspace:*",
@@ -20,24 +20,25 @@
     "@lxp/provider-sdk": "workspace:*",
     "@lxp/provider-xai": "workspace:*",
     "@lxp/provider-zai": "workspace:*",
-    "@nestjs/common": "^11.2.6",
+    "@nestjs/common": "^11.2.12",
     "@nestjs/config": "^4.0.4",
-    "@nestjs/core": "^11.2.6",
+    "@nestjs/core": "^11.2.12",
     "@nestjs/jwt": "^11.0.2",
-    "@nestjs/platform-express": "^11.2.6",
+    "@nestjs/platform-express": "^11.2.12",
     "@nestjs/terminus": "^11.1.1",
     "@nestjs/typeorm": "^11.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.4",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.6.1",
-    "express": "^5.2.1",
-    "pg": "^8.23.0",
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "typeorm": "^0.3.31"
   },
   "scripts": {
+    "test:postgres": "tsx --test --test-timeout=120000 src/videos/video.postgres.test.ts",
     "build": "tsc -p tsconfig.json",
     "coverage": "tsx --test --experimental-test-coverage src/auth/gateway-auth.service.test.ts src/evaluations/evaluation-profile.registry.test.ts src/evaluations/evaluation.service.test.ts src/evaluations/evaluation.controller.test.ts src/integration-client-diagnostics.controller.test.ts src/gateway/gateway.service.test.ts src/gateway/provider-credential.service.test.ts src/gateway/provider-registry.service.test.ts src/gateway/provider-registry-bootstrap.service.test.ts src/images/image-application.service.test.ts src/videos/video-application.service.test.ts src/openai-compatible/openai-compatible.service.test.ts src/persistence/entities/entity-metadata.test.ts",
     "dev": "node ../../scripts/run-with-port.mjs 3001 pnpm exec tsc-watch --project tsconfig.json --onSuccess \"node dist/main.js\"",
@@ -50,6 +51,6 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
     "tsc-watch": "^6.3.1",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   }
 }

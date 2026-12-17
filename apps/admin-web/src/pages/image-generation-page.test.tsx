@@ -397,10 +397,11 @@ const {
 }));
 
 vi.mock('../lib/api-client', async () => {
-  const actual = await vi.importActual('../lib/api-client');
+  const actual = await vi.importActual<typeof import('../lib/api-client')>('../lib/api-client');
   return {
     ...actual,
     gatewayApiClient: {
+      getImageAssetContent: actual.gatewayApiClient.getImageAssetContent,
       getImageCatalog: getImageCatalogMock,
       getImageAssets: getImageAssetsMock,
       getImageHistory: getImageHistoryMock,
@@ -455,6 +456,29 @@ test('ImageGenerationPage renders providers and fields from the backend image ca
   expect(screen.getByText('10 items per page')).toBeInTheDocument();
 });
 
+test('ImageGenerationPage inserts a selected reference mention by keyboard', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ImageGenerationPage />);
+  const referenceInput = await screen.findByTestId('image-reference-url-input');
+  for (const name of ['first', 'second']) {
+    fireEvent.change(referenceInput, { target: { value: `https://example.com/${name}.png` } });
+    await user.click(screen.getByTestId('image-add-reference-url'));
+  }
+
+  const prompt = screen.getByTestId('image-prompt-input');
+  await user.click(prompt);
+  fireEvent.change(prompt, { target: { value: 'Use @' } });
+  await screen.findByRole('option', { name: /@image2/ });
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(prompt).toHaveValue('Use @image2 ');
+  expect(prompt).toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Selected reference images' })).not.toBeInTheDocument();
+
+  await user.click(screen.getByTestId('selected-references-accordion'));
+  await user.click(await screen.findByRole('button', { name: 'Remove https://example.com/first.png' }));
+  expect(prompt).toHaveValue('Use @image1 ');
+});
+
 test('ImageGenerationPage restores the saved mobile draft after a refresh-like remount', async () => {
   window.localStorage.setItem(
     IMAGE_LAB_DRAFT_STORAGE_KEY,
@@ -499,6 +523,23 @@ test('ImageGenerationPage restores the saved mobile draft after a refresh-like r
     screen.getByDisplayValue('https://example.com/reference.png'),
   ).toBeInTheDocument();
   expect(await screen.findByText('Selected reference (1)')).toBeInTheDocument();
+  expect(screen.getByTestId('image-aspect-ratio-select')).toHaveValue('2:3');
+  expect(screen.getByTestId('image-resolution-select')).toHaveValue('1K');
+});
+
+test('restores non-default count and response format and rejects obsolete options', async () => {
+  window.localStorage.setItem(IMAGE_LAB_DRAFT_STORAGE_KEY, JSON.stringify({
+    providerId: 'xai', modelId: 'grok-imagine-image', imageCount: '3',
+    responseFormat: 'b64_json', aspectRatio: 'obsolete', resolution: '8K',
+  }));
+  renderWithProviders(<ImageGenerationPage />);
+  await screen.findByDisplayValue('xAI Grok');
+  await waitFor(() => expect(screen.getByTestId('image-aspect-ratio-select')).toHaveValue('Auto'));
+  expect(screen.getByTestId('image-count-select')).toHaveValue('3 images');
+  expect(screen.getByTestId('image-response-format-select')).toHaveValue('Base64');
+  expect(JSON.parse(window.localStorage.getItem(IMAGE_LAB_DRAFT_STORAGE_KEY)!)).toMatchObject({
+    aspectRatio: 'auto', imageCount: '3', responseFormat: 'b64_json', resolution: '',
+  });
 });
 
 test('ImageGenerationPage shows a delayed loading overlay while providers and models are still loading', async () => {
@@ -804,6 +845,53 @@ test('ImageGenerationPage upload still works when crypto.randomUUID is unavailab
   expect(await screen.findByText('upload.png')).toBeInTheDocument();
 });
 
+test('Browse Catalog lets the user retry a failed list without reloading the page', async () => {
+  getImageAssetsMock.mockRejectedValueOnce(new Error('unavailable')).mockRejectedValueOnce(new Error('unavailable'));
+  renderWithProviders(<ImageGenerationPage />);
+  await waitFor(() => expect(getImageAssetsMock).toHaveBeenCalledTimes(1));
+  await userEvent.click(screen.getByTestId('reference-catalog-open'));
+  const retry = await screen.findByText('Retry loading references');
+  expect(screen.queryByText('No uploaded references match the current filters.')).not.toBeInTheDocument();
+  await userEvent.click(retry);
+  expect(await screen.findByText('Uploaded reference')).toBeInTheDocument();
+});
+
+test('opening Browse Catalog refreshes the list and recovers an expired thumbnail session', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(new Response('{}'))
+    .mockResolvedValueOnce(new Response('image', { headers: { 'Content-Type': 'image/png' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  const revoke = vi.spyOn(URL, 'revokeObjectURL');
+  const { unmount } = renderWithProviders(<ImageGenerationPage />);
+  await waitFor(() => expect(getImageAssetsMock).toHaveBeenCalledTimes(1));
+  await userEvent.click(screen.getByTestId('reference-catalog-open'));
+  const image = await screen.findByAltText('Uploaded reference');
+  expect(getImageAssetsMock).toHaveBeenCalledTimes(2);
+  fireEvent.error(image);
+  await waitFor(() => expect(screen.getByAltText('Uploaded reference')).toHaveAttribute('src', 'blob:test-url'));
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(fetchMock.mock.calls[0]?.[0]).toMatch(/images\/assets\/asset-upload-catalog-1\/content$/);
+  expect(fetchMock.mock.calls[1]?.[0]).toMatch(/auth\/refresh$/);
+  expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({ credentials: 'include', redirect: 'error' });
+  unmount();
+  expect(revoke).toHaveBeenCalledWith('blob:test-url');
+  revoke.mockRestore();
+});
+
+test('a failed preview can be retried without refreshing Image Lab', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response('image'));
+  vi.stubGlobal('fetch', fetchMock);
+  renderWithProviders(<ImageGenerationPage />);
+  await userEvent.click(await screen.findByTestId('reference-catalog-open'));
+  fireEvent.error(await screen.findByAltText('Uploaded reference'));
+  await userEvent.click(await screen.findByText('Retry preview'));
+  expect(await screen.findByAltText('Uploaded reference')).toHaveAttribute('src', 'blob:test-url');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
 test('ImageGenerationPage reuses and deletes uploaded reference assets from the catalog', async () => {
   const user = userEvent.setup();
   renderWithProviders(<ImageGenerationPage />);
@@ -834,6 +922,26 @@ test('ImageGenerationPage reuses and deletes uploaded reference assets from the 
   await waitFor(() =>
     expect(deleteImageAssetMock).toHaveBeenCalledWith('asset-upload-catalog-1'),
   );
+});
+
+test('ImageGenerationPage can remove a selected reference with a long label', async () => {
+  const user = userEvent.setup();
+  const referenceUrl =
+    'https://example.com/openart-image_1794374034699_36529c7e_1794374035395_460bdae0.png';
+  renderWithProviders(<ImageGenerationPage />);
+
+  const input = await screen.findByTestId('image-reference-url-input');
+  fireEvent.change(input, { target: { value: referenceUrl } });
+  await user.click(screen.getByTestId('image-add-reference-url'));
+  await screen.findByText('Selected reference (1)');
+  await user.click(screen.getByTestId('selected-references-accordion'));
+
+  expect(screen.getByTitle(referenceUrl)).toBeInTheDocument();
+  await user.click(
+    await screen.findByRole('button', { name: `Remove ${referenceUrl}` }),
+  );
+  expect(screen.queryByTitle(referenceUrl)).not.toBeInTheDocument();
+  expect(deleteImageAssetMock).not.toHaveBeenCalled();
 });
 
 test('ImageGenerationPage renames uploaded reference assets from the catalog', async () => {

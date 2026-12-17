@@ -50,6 +50,8 @@
   "imageRequestForm.cancelDelete": "Cancel delete",
   "imageRequestForm.cancelDeleteReference": "Cancel delete reference",
   "imageRequestForm.deleteReference": "Delete reference",
+  "imageRequestForm.retryPreview": "Retry preview",
+  "imageRequestForm.retryCatalog": "Retry loading references",
   "imageRequestForm.noUploadedReferencesMatchTheCurrentFilters": "No uploaded references match the current filters.",
   "imageRequestForm.page": "Page",
   "imageRequestForm.close": "Close",

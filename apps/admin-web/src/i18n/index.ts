@@ -101,7 +101,6 @@ void i18n.use(initReactI18next).init({
   defaultNS: 'common',
   interpolation: { escapeValue: false },
   returnNull: false,
-  showSupportNotice: false,
 });
 
 function synchronizeDocumentLanguage(language: string) {

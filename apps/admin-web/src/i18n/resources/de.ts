@@ -1,5 +1,9 @@
 export const de = {
   common: {
+    referencePrompt: {
+      hint: 'Tippe @, um ein ausgewähltes Bild zu erwähnen.',
+      options: 'Ausgewählte Referenzbilder',
+    },
     actions: {
       cancel: 'Abbrechen',
       close: 'Schließen',

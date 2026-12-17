@@ -4,3 +4,6 @@ packages:
 allowBuilds:
   '@nestjs/core': false
   esbuild: true
+# TypeORM 0.3 requests glob 10. Keep its CommonJS glob.sync API on a patched release.
+overrides:
+  'typeorm>glob': '14.0.9'

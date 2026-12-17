@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { resolveMaxReferenceImages } from '@lxp/domain';
 
@@ -11,6 +11,7 @@ import type {
   ProviderModelSummary,
 } from '../../lib/api-client.types';
 import { createClientId } from '../../lib/id';
+import { removeReferenceMentions } from '../../lib/reference-mentions';
 import type { ImageReferenceDraft } from './types';
 import { resolveImageFormDefaults } from './image-form-defaults';
 import { buildImageRequestPayload } from './image-request';
@@ -47,57 +48,57 @@ export function useImageLab() {
   const { t } = useTranslation('image');
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const storedDraftRef = useRef<ImageLabDraft>(readStoredImageLabDraft());
+  const [storedDraft] = useState(readStoredImageLabDraft);
   const [providerId, setProviderId] = useState(
-    () => storedDraftRef.current.providerId ?? '',
+    () => storedDraft.providerId ?? '',
   );
   const [modelId, setModelId] = useState(
-    () => storedDraftRef.current.modelId ?? '',
+    () => storedDraft.modelId ?? '',
   );
   const [prompt, setPrompt] = useState(
-    () => storedDraftRef.current.prompt ?? '',
+    () => storedDraft.prompt ?? '',
   );
   const [aspectRatio, setAspectRatio] = useState(
-    () => storedDraftRef.current.aspectRatio ?? '',
+    () => storedDraft.aspectRatio ?? '',
   );
   const [responseFormat, setResponseFormat] = useState<'url' | 'b64_json'>(
-    () => storedDraftRef.current.responseFormat ?? 'b64_json',
+    () => storedDraft.responseFormat ?? 'b64_json',
   );
   const [resolution, setResolution] = useState(
-    () => storedDraftRef.current.resolution ?? '',
+    () => storedDraft.resolution ?? '',
   );
   const [background, setBackground] = useState(
-    () => storedDraftRef.current.background ?? '',
+    () => storedDraft.background ?? '',
   );
   const [quality, setQuality] = useState(
-    () => storedDraftRef.current.quality ?? '',
+    () => storedDraft.quality ?? '',
   );
   const [moderation, setModeration] = useState(
-    () => storedDraftRef.current.moderation ?? '',
+    () => storedDraft.moderation ?? '',
   );
   const [outputFormat, setOutputFormat] = useState(
-    () => storedDraftRef.current.outputFormat ?? '',
+    () => storedDraft.outputFormat ?? '',
   );
   const [outputCompression, setOutputCompression] = useState<number | ''>(
-    () => storedDraftRef.current.outputCompression ?? '',
+    () => storedDraft.outputCompression ?? '',
   );
   const [inputFidelity, setInputFidelity] = useState(
-    () => storedDraftRef.current.inputFidelity ?? '',
+    () => storedDraft.inputFidelity ?? '',
   );
   const [imageCount, setImageCount] = useState(
-    () => storedDraftRef.current.imageCount ?? '1',
+    () => storedDraft.imageCount ?? '1',
   );
   const [referenceUrl, setReferenceUrl] = useState(
-    () => storedDraftRef.current.referenceUrl ?? '',
+    () => storedDraft.referenceUrl ?? '',
   );
   const [references, setReferences] = useState<ImageReferenceDraft[]>(
-    () => storedDraftRef.current.references ?? [],
+    () => storedDraft.references ?? [],
   );
   const [results, setResults] = useState<GatewayGeneratedImage[]>([]);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [historyPage, setHistoryPage] = useState(DEFAULT_HISTORY_PAGE);
   const [showNanoGptPaidModels, setShowNanoGptPaidModels] = useState(
-    () => storedDraftRef.current.showNanoGptPaidModels ?? false,
+    () => storedDraft.showNanoGptPaidModels ?? false,
   );
   const [activeRenderStartedAt, setActiveRenderStartedAt] = useState<
     number | null
@@ -151,10 +152,11 @@ export function useImageLab() {
   const supportsImageEditing = capabilities?.supportsImageEditing === true;
   const activeImageMode =
     references.length > 0 && supportsImageEditing ? 'edit' : 'generation';
-  const selectedCapabilities = resolveImageModeCapabilities(
-    capabilities,
-    activeImageMode,
+  const selectedCapabilities = useMemo(
+    () => resolveImageModeCapabilities(capabilities, activeImageMode),
+    [capabilities, activeImageMode],
   );
+  const previousModel = useRef({ providerId: storedDraft.providerId, modelId: storedDraft.modelId });
 
   useEffect(() => {
     if (providerId || !providers.length) {
@@ -183,18 +185,30 @@ export function useImageLab() {
   }, [modelId, selectedProvider]);
 
   useEffect(() => {
+    if (!selectedModel) return;
     const defaults = resolveImageFormDefaults(selectedCapabilities);
-    setAspectRatio(defaults.aspectRatio);
-    setResponseFormat(defaults.responseFormat);
-    setResolution(defaults.resolution);
+    const sameModel = previousModel.current.providerId === providerId &&
+      previousModel.current.modelId === modelId;
+    previousModel.current = { providerId, modelId };
+    // Keep valid draft choices through initial loading, refetches and mode changes.
+    setAspectRatio(value => sameModel && selectedCapabilities?.supportedImageAspectRatios?.some(
+      option => option.value === value,
+    ) ? value : defaults.aspectRatio);
+    setResponseFormat(value => sameModel && selectedCapabilities?.supportedImageResponseFormats?.includes(value)
+      ? value : defaults.responseFormat);
+    setResolution(value => sameModel && selectedCapabilities?.supportedImageResolutions?.some(
+      option => !option.requiresExternalStorage && option.value === value,
+    ) ? value : defaults.resolution);
     setBackground(defaults.background);
     setQuality(defaults.quality);
     setModeration(defaults.moderation);
     setOutputFormat(defaults.outputFormat);
     setOutputCompression(defaults.outputCompression);
     setInputFidelity(defaults.inputFidelity);
-    setImageCount(defaults.imageCount);
-  }, [selectedCapabilities]);
+    const maxCount = Math.min(10, selectedCapabilities?.maxGeneratedImagesPerRequest ?? 1);
+    setImageCount(value => sameModel && /^(?:[1-9]|10)$/.test(value) && Number(value) <= maxCount
+      ? value : defaults.imageCount);
+  }, [providerId, modelId, selectedModel, selectedCapabilities]);
 
   useEffect(() => {
     writeStoredImageLabDraft({
@@ -371,11 +385,8 @@ export function useImageLab() {
   const deleteAssetMutation = useMutation({
     mutationFn: (assetId: string) => gatewayApiClient.deleteImageAsset(assetId),
     onSuccess: (_, assetId) => {
-      setReferences((current) =>
-        current.filter(
-          (reference) =>
-            reference.kind !== 'asset' || reference.assetId !== assetId,
-        ),
+      removeSelectedReferences(
+        (reference) => reference.kind === 'asset' && reference.assetId === assetId,
       );
       void queryClient.invalidateQueries({ queryKey: ['image-assets'] });
       void queryClient.invalidateQueries({ queryKey: ['image-history'] });
@@ -436,9 +447,16 @@ export function useImageLab() {
   }
 
   function removeReference(referenceId: string) {
-    setReferences((current) =>
-      current.filter((reference) => reference.id !== referenceId),
+    removeSelectedReferences((reference) => reference.id === referenceId);
+  }
+
+  function removeSelectedReferences(matches: (reference: ImageReferenceDraft) => boolean) {
+    const removed = references.flatMap((reference, index) =>
+      matches(reference) ? [index + 1] : [],
     );
+    if (!removed.length) return;
+    setPrompt((current) => removeReferenceMentions(current, removed));
+    setReferences((current) => current.filter((reference) => !matches(reference)));
   }
 
   async function deleteReferenceAsset(assetId: string) {

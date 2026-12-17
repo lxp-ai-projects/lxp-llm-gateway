@@ -14,7 +14,17 @@ The repository must provide:
 - an admin web application for management workflows
 - shared packages for contracts, domain concepts, and provider integration seams
 
+## Video release scope
+
+Grok Imagine Video 1.5 and Lite use the existing asynchronous media job lifecycle.
+The [release checks](delivery/pr34-video-release.md) cover tenant-scoped completion,
+remote media egress, durable storage and opt-in provider verification.
+
 ## Delivery Philosophy
+
+The current xAI and Google adapters support credential-scoped discovery and
+native media workflows. See [the multimodal API guide](api/multimodal-providers.md)
+for implemented capabilities and limits.
 
 The initial implementation must be intentionally minimal.
 
@@ -61,6 +71,7 @@ Phase 1 includes:
 - an initial OpenAPI placeholder
 - basic CI-ready scripts for lint, build, and test
 - incremental UI hardening and refactor work that preserves behavior while improving maintainability, testability, and mobile operability
+- provider administration for chat, image, and video defaults; user credential enablement; tenant-managed encrypted provider keys; and an authenticated Gateway model-visibility diagnostic
 
 Phase 1 does not include:
 

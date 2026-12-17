@@ -938,7 +938,7 @@ export function TenantsPage() {
                                   onOpenEditProviderConfiguration(configuration)
                                 }
                               >
-                                {t('tenantsPage.editConfig')}
+                                {t('tenantsPage.manageProvider')}
                               </Button>
                             </Table.Td>
                           </Table.Tr>
@@ -2258,15 +2258,45 @@ export function TenantsPage() {
             ) : null}
             <Card withBorder radius="md" padding="md">
               <Stack gap="sm">
+                <Text fw={700}>{t('tenantsPage.providerAvailability')}</Text>
+                <Text size="sm">
+                  {t('tenantsPage.providerStatusLabel')}: {selectedProviderConfiguration?.providerStatus === 'active'
+                    ? t('tenantsPage.active') : t('tenantsPage.disabled')}
+                </Text>
+                <Switch
+                  checked={editProviderEnabled}
+                  label={t('tenantsPage.providerEnabledForThisTenant')}
+                  onChange={(event) => onEditProviderEnabledChange(event.currentTarget.checked)}
+                />
+              </Stack>
+            </Card>
+            <Card withBorder radius="md" padding="md">
+              <Stack gap="sm">
+                <Text fw={700}>{t('tenantsPage.credentialStrategy')}</Text>
+                <Text size="sm" c="dimmed">{t('tenantsPage.credentialHierarchy')}</Text>
+                <Select
+                  label={t('tenantsPage.credentialMode')}
+                  value={editProviderCredentialMode}
+                  onChange={onEditProviderCredentialModeChange}
+                  data={[
+                    { value: 'hybrid', label: t('tenantsPage.hybrid') },
+                    { value: 'tenant_byok', label: t('tenantsPage.tenantByok') },
+                    { value: 'user_byok', label: t('tenantsPage.userByok') },
+                    { value: 'platform_default', label: t('tenantsPage.platformDefault') },
+                  ]}
+                />
+                <Text size="sm" c="dimmed">{t(`tenantsPage.modeDescription.${editProviderCredentialMode}`)}</Text>
+              </Stack>
+            </Card>
+            <Card withBorder radius="md" padding="md">
+              <Stack gap="sm">
                 <Group justify="space-between" align="flex-start">
                   <div>
                     <Text fw={700}>
                       {t('tenantsPage.tenantProviderCredential')}
                     </Text>
                     <Text size="sm" c="dimmed">
-                      {t(
-                        'tenantsPage.encryptedCredentialUsedByServiceOnlyWorkloads',
-                      )}
+                      {t('tenantsPage.tenantCredentialExplanation')}
                     </Text>
                   </div>
                   <Badge
@@ -2364,37 +2394,7 @@ export function TenantsPage() {
                 </Group>
               </Stack>
             </Card>
-            <Switch
-              checked={editProviderEnabled}
-              label={
-                <FieldLabel
-                  label={t('tenantsPage.providerEnabledForThisTenant')}
-                  help={t('tenantsPage.providerEnabledHelp')}
-                />
-              }
-              onChange={(event) =>
-                onEditProviderEnabledChange(event.currentTarget.checked)
-              }
-            />
-            <Select
-              label={
-                <FieldLabel
-                  label={t('tenantsPage.credentialMode')}
-                  help={t('tenantsPage.credentialModeHelp')}
-                />
-              }
-              value={editProviderCredentialMode}
-              onChange={onEditProviderCredentialModeChange}
-              data={[
-                { value: 'hybrid', label: t('tenantsPage.hybrid') },
-                { value: 'tenant_byok', label: t('tenantsPage.tenantByok') },
-                { value: 'user_byok', label: t('tenantsPage.userByok') },
-                {
-                  value: 'platform_default',
-                  label: t('tenantsPage.platformDefault'),
-                },
-              ]}
-            />
+            {editProviderCredentialMode === 'hybrid' ? <Text fw={700}>{t('tenantsPage.hybridOptions')}</Text> : null}
             <Switch
               checked={editProviderPreferUserCredentials}
               label={
@@ -2403,11 +2403,7 @@ export function TenantsPage() {
                   help={t('tenantsPage.preferUserCredentialsHelp')}
                 />
               }
-              disabled={
-                editProviderCredentialMode === 'platform_default' ||
-                editProviderCredentialMode === 'tenant_byok' ||
-                editProviderCredentialMode === 'user_byok'
-              }
+              disabled={editProviderCredentialMode !== 'hybrid'}
               onChange={(event) =>
                 onEditProviderPreferUserCredentialsChange(
                   event.currentTarget.checked,
@@ -2422,10 +2418,7 @@ export function TenantsPage() {
                   help={t('tenantsPage.allowTenantFallbackHelp')}
                 />
               }
-              disabled={
-                editProviderCredentialMode === 'platform_default' ||
-                editProviderCredentialMode === 'tenant_byok'
-              }
+              disabled={editProviderCredentialMode === 'platform_default' || editProviderCredentialMode === 'tenant_byok'}
               onChange={(event) =>
                 onEditProviderAllowTenantFallbackChange(
                   event.currentTarget.checked,
@@ -2483,7 +2476,12 @@ export function TenantsPage() {
                 variant="light"
                 title={t('tenantsPage.resolutionPreview')}
               >
-                {testTenantProviderConfigurationResult.message}
+                <Text>{testTenantProviderConfigurationResult.message}</Text>
+                {testTenantProviderConfigurationResult.resolvedCredentialScope ? (
+                  <Text size="sm">{t('tenantsPage.resolvedCredentialScope', {
+                    scope: t(`tenantsPage.scope.${testTenantProviderConfigurationResult.resolvedCredentialScope}`),
+                  })}</Text>
+                ) : null}
               </Alert>
             ) : null}
             <Group justify="space-between">

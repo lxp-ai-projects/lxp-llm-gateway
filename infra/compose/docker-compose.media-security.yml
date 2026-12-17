@@ -1,0 +1,13 @@
+# Merge with docker-compose.vps.yml after provisioning the runtime login and
+# installing the host's egress policy. Migrations retain their owner login.
+services:
+  gateway-api:
+    environment:
+      DATABASE_USER: ${LXP_GATEWAY_RUNTIME_USER:?Set the non-owner runtime role}
+      DATABASE_PASSWORD: ${LXP_GATEWAY_RUNTIME_PASSWORD:?Set the runtime password}
+
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-lxp-vps

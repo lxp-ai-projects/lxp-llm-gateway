@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { ReferencePromptInput } from '../../../components/reference-prompt-input';
 import {
   Alert,
   Badge,
@@ -13,7 +14,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Textarea,
   Title,
   Checkbox,
 } from '@mantine/core';
@@ -50,7 +50,9 @@ export function VideoRequestForm({
   const isSmallViewport = useMediaQuery('(max-width: 48em)');
   const capabilities = videoLab.capabilities;
   const family = videoLab.family;
-  const aspectRatios = capabilities?.supportedVideoAspectRatios ?? [];
+  const aspectRatios = capabilities?.singleImageInheritsAspectRatio && videoLab.references.length === 1
+    ? []
+    : capabilities?.supportedVideoAspectRatios ?? [];
   const resolutions = capabilities?.supportedVideoResolutions ?? [];
   const sizes = capabilities?.supportedVideoSizes ?? [];
   const durations = capabilities?.supportedVideoDurations ?? [];
@@ -315,12 +317,11 @@ export function VideoRequestForm({
             </Card>
           ) : null}
 
-          <Textarea
-            autosize
+          <ReferencePromptInput
             data-testid="video-prompt-input"
             label={t('videoRequestForm.prompt')}
-            minRows={5}
-            onChange={(event) => videoLab.setPrompt(event.currentTarget.value)}
+            onChange={videoLab.setPrompt}
+            references={videoLab.references}
             placeholder={t(
               'videoRequestForm.describeTheMotionCameraMovementSubjectAnd',
             )}
@@ -580,6 +581,10 @@ export function VideoRequestForm({
             </Alert>
           ) : null}
 
+          {videoLab.invalidOptions ? (
+            <Alert color="orange">{t('videoRequestForm.errors.invalidOptions')}</Alert>
+          ) : null}
+
           {videoLab.requestError ? (
             <Alert color="red" title={t('videoRequestForm.videoRequestFailed')}>
               {videoLab.requestError}
@@ -588,6 +593,7 @@ export function VideoRequestForm({
 
           <Button
             data-testid="video-submit"
+            disabled={videoLab.invalidOptions || !videoLab.familyValidation.ok}
             leftSection={<IconVideo size={16} />}
             loading={videoLab.generateMutation.isPending}
             onClick={() => videoLab.generateMutation.mutate(undefined)}

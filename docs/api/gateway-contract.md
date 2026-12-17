@@ -334,18 +334,16 @@ For Groq:
 
 For Google Gemini:
 
-- the gateway uses the Google Gemini OpenAI-compatible base URL `https://generativelanguage.googleapis.com/v1beta/openai`
-- model listing uses `/models`
-- chat uses `/chat/completions`
-- bearer auth is required
-- support is validated
+- Developer API discovery uses native `GET /v1beta/models` with `x-goog-api-key` and pagination
+- Google Cloud discovery uses the publisher catalog and the selected Cloud OAuth credential
+- Developer API chat uses `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` with bearer authentication
 - the free tier is subject to Google's rate limits
 - usage is billed through the caller's Google AI account, so API keys must be protected carefully
 
 For xAI Grok:
 
 - the gateway uses the xAI base URL `https://api.x.ai/v1`
-- model listing uses `/models`
+- model discovery merges `/models`, `/language-models`, `/image-generation-models` and `/video-generation-models`
 - chat uses `/chat/completions`
 - bearer auth is required
 - support is experimental and requires additional certification tests before it should be treated as stable

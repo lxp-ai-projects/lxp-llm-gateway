@@ -1,9 +1,10 @@
-import type { ProviderExecutionContext } from '@lxp/provider-sdk';
+import { fetchPublicHttpsMedia, type ProviderExecutionContext } from '@lxp/provider-sdk';
 
 export class GoogleVideoApiClient {
   constructor(
     private readonly nativeBaseUrl: string,
     private readonly requestTimeoutMs: number,
+    private readonly lookupHostname?: (host: string) => Promise<Array<{ address: string; family: number }>>,
   ) {}
 
   post(context: ProviderExecutionContext, path: string, body: unknown) {
@@ -33,20 +34,20 @@ export class GoogleVideoApiClient {
       ) {
         throw new Error('Google video output URL is not trusted.');
       }
-      const response = await fetch(url, {
+      const response = await fetchPublicHttpsMedia(url.toString(), {
         headers:
           url.hostname === 'generativelanguage.googleapis.com'
             ? this.headers(context)
             : {},
         redirect: 'manual',
-        signal: context.signal
-          ? AbortSignal.any([
-              context.signal,
-              AbortSignal.timeout(this.requestTimeoutMs),
-            ])
-          : AbortSignal.timeout(this.requestTimeoutMs),
+        signal: context.signal,
+      }, {
+        timeoutMs: this.requestTimeoutMs,
+        lookupHostname: this.lookupHostname,
+        fetchWithTimeout: (target, init) => fetch(target, init),
       });
       if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel();
         const location = response.headers.get('location');
         if (!location)
           throw new Error('Google video redirect has no location.');

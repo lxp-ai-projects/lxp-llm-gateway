@@ -2,6 +2,8 @@ import {
   parseDataUrlReference,
   resolveGatewayImageReference,
 } from '@lxp/provider-sdk';
+import { NANO_BANANA_3 } from '../cloud-access.js';
+import { resolveNanoBanana3Options } from './nano-banana-3-options.js';
 import type {
   CanonicalImageEditRequest,
   CanonicalImageGenerateRequest,
@@ -20,7 +22,7 @@ export async function buildGoogleImageGenerationRequest(
   request: CanonicalImageGenerateRequest,
   model: ImageModelDescriptor,
 ) {
-  void model;
+  if (model.id === NANO_BANANA_3) return buildNanoBanana3Request(request, []);
   return buildGoogleGenerateContentRequest({
     prompt: request.prompt,
     images: [],
@@ -46,7 +48,21 @@ export async function buildGoogleImageEditRequest(
     maxInlineReferenceBytes: number;
   },
 ) {
-  void model;
+  if (model.id === NANO_BANANA_3) {
+    resolveNanoBanana3Options(request);
+    const images = await Promise.all(
+      request.images.map((image) =>
+        mapGoogleImageReference(image, {
+          ...policy,
+          maxInlineReferenceBytes: Math.min(
+            policy.maxInlineReferenceBytes,
+            Math.floor((12 * 1024 * 1024) / request.images.length),
+          ),
+        }),
+      ),
+    );
+    return buildNanoBanana3Request(request, images);
+  }
   return buildGoogleGenerateContentRequest({
     prompt: request.prompt,
     images: request.images,
@@ -55,6 +71,53 @@ export async function buildGoogleImageEditRequest(
     resolution: request.resolution,
     ...policy,
   });
+}
+
+function buildNanoBanana3Request(
+  request: CanonicalImageGenerateRequest | CanonicalImageEditRequest,
+  images: Awaited<ReturnType<typeof mapGoogleImageReference>>[],
+) {
+  const options = resolveNanoBanana3Options(request);
+  const { task, outputUriPrefix, maskUri, video, background, outputMimeType } =
+    options;
+  const parts = [
+    ...(task !== 'UPSCALE' ? [{ text: request.prompt }] : []),
+    ...images.map((image, index) =>
+      maskUri && index === (options.baseImageIndex ?? 0)
+        ? { ...image, imageMetadata: { referenceType: 'BASE_IMAGE' } }
+        : image,
+    ),
+    ...(maskUri
+      ? [
+          {
+            fileData: { fileUri: maskUri, mimeType: 'image/png' },
+            imageMetadata: { referenceType: 'MASK' },
+          },
+        ]
+      : []),
+    ...(video
+      ? [{ fileData: { fileUri: video.uri, mimeType: video.mimeType } }]
+      : []),
+  ];
+  return {
+    contents: [{ role: 'user', parts }],
+    generationConfig: {
+      responseModalities: task === 'UPSCALE' ? ['IMAGE'] : ['TEXT', 'IMAGE'],
+      imageConfig: {
+        task,
+        aspectRatio: request.aspectRatio,
+        imageSize: request.resolution,
+        background,
+        imageOutputOptions: outputMimeType
+          ? {
+              mimeType: outputMimeType,
+              compressionQuality: request.outputCompression,
+            }
+          : undefined,
+      },
+    },
+    ...(outputUriPrefix && { outputConfig: { outputUriPrefix } }),
+  };
 }
 
 async function buildGoogleGenerateContentRequest(input: {

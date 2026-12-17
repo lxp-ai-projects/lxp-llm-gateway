@@ -46,6 +46,10 @@ class FakeProviderRegistryService {
 }
 
 class FakeProviderCredentialService {
+  async resolveProviderAccessWithSource(_auth: unknown, providerId: ProviderId) {
+    return { providerAccess: await this.resolveProviderAccess('', providerId), credentialScopeUsed: 'user' };
+  }
+
   async resolveProviderAccess(_emailHash: string, providerId: ProviderId) {
     if (providerId === 'openrouter') {
       throw new Error('missing credential');
@@ -138,7 +142,7 @@ class FakeIntegrationClientScopeService {
 }
 
 class FakeTenantModelAccessRuleService {
-  async filterTextModels(
+  async filterDiscoveredModels(
     tenantId: string,
     _providerId: ProviderId,
     models: Array<{
