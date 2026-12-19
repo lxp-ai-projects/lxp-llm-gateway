@@ -400,6 +400,7 @@ vi.mock('../lib/api-client', async () => {
   const actual = await vi.importActual<typeof import('../lib/api-client')>('../lib/api-client');
   return {
     ...actual,
+    adminApiClient: { getSession: async () => ({ userUuid: 'user-1', activeTenantId: 'tenant-1' }) },
     gatewayApiClient: {
       getImageAssetContent: actual.gatewayApiClient.getImageAssetContent,
       getImageCatalog: getImageCatalogMock,
@@ -890,6 +891,26 @@ test('a failed preview can be retried without refreshing Image Lab', async () =>
   await userEvent.click(await screen.findByText('Retry preview'));
   expect(await screen.findByAltText('Uploaded reference')).toHaveAttribute('src', 'blob:test-url');
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test('ImageGenerationPage suggests a catalog favorite after a reload and allows reusing it', async () => {
+  const user = userEvent.setup();
+  const page = renderWithProviders(<ImageGenerationPage />);
+  await user.click(await screen.findByTestId('reference-catalog-open'));
+  const favorite = await screen.findByRole('button', { name: 'Favorite Uploaded reference' });
+  expect(favorite).toHaveAttribute('aria-pressed', 'false');
+  await user.click(favorite);
+  expect(favorite).toHaveAttribute('aria-pressed', 'true');
+  page.unmount();
+
+  renderWithProviders(<ImageGenerationPage />);
+  fireEvent.click(await screen.findByTestId('image-provider-select'));
+  await waitFor(() => expect(document.querySelector('[role="option"][value="xai"]')).not.toBeNull());
+  fireEvent.click(document.querySelector('[role="option"][value="xai"]') as Element);
+  await user.click(await screen.findByTestId('selected-references-accordion'));
+  await user.click(await screen.findByRole('button', { name: 'Use Uploaded reference as a reference' }));
+  expect(screen.getByRole('button', { name: 'Remove Uploaded reference' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Use Uploaded reference as a reference' })).not.toBeInTheDocument();
 });
 
 test('ImageGenerationPage reuses and deletes uploaded reference assets from the catalog', async () => {

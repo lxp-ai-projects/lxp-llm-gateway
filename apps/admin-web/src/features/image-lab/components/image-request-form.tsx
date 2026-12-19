@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { ReferencePromptInput } from '../../../components/reference-prompt-input';
+import { ReferenceFavoriteButton, ReferenceSuggestions } from '../../../components/reference-suggestions';
 import {
   Accordion,
   ActionIcon,
@@ -104,6 +105,7 @@ export function ImageRequestForm({
   imageLab: ReturnTypeUseImageLab;
 }) {
   const { t } = useTranslation('image');
+  const { t: referenceText } = useTranslation('common');
   const REFERENCE_CATALOG_PAGE_SIZE = 6;
   const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
   const [pendingDeleteAssetId, setPendingDeleteAssetId] = useState<
@@ -117,6 +119,7 @@ export function ImageRequestForm({
   const [assetFilter, setAssetFilter] = useState<
     'all' | 'available' | 'selected'
   >('all');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [referenceCatalogPage, setReferenceCatalogPage] = useState(1);
   const [showProviderLoadingOverlay, setShowProviderLoadingOverlay] =
     useState(false);
@@ -151,11 +154,16 @@ export function ImageRequestForm({
     imageLab.selectedProvider?.providerId === 'nanogpt' &&
     isOpenAiAlignedGptImageModel;
   const selectedReferenceCount = imageLab.references.length;
+  const selectedAssetIds = new Set(imageLab.references.flatMap(
+    (reference) => reference.kind === 'asset' ? [reference.assetId] : [],
+  ));
+  const { scope, isFavorite, toggleFavorite, suggest } = imageLab.referencePreferences;
   const selectedReferencesLabel = t('imageRequestForm.selectedReferences', {
     count: selectedReferenceCount,
   });
   const filteredReferenceAssets = imageLab.referenceAssets
     .filter((asset) => {
+      if (onlyFavorites && !isFavorite(asset.id)) return false;
       const normalizedSearch = assetSearch.trim().toLowerCase();
       if (
         normalizedSearch &&
@@ -166,10 +174,7 @@ export function ImageRequestForm({
         return false;
       }
 
-      const alreadySelected = imageLab.references.some(
-        (reference) =>
-          reference.kind === 'asset' && reference.assetId === asset.id,
-      );
+      const alreadySelected = selectedAssetIds.has(asset.id);
 
       if (assetFilter === 'available') {
         return !alreadySelected;
@@ -219,7 +224,7 @@ export function ImageRequestForm({
 
   function openReferenceCatalog() {
     setReferenceCatalogOpened(true);
-    void imageLab.assetsQuery.refetch({ cancelRefetch: false });
+    if (scope) void imageLab.assetsQuery.refetch({ cancelRefetch: false });
   }
 
   function closeReferenceCatalog() {
@@ -306,13 +311,21 @@ export function ImageRequestForm({
               label={t('imageRequestForm.filter')}
               onChange={(value) => {
                 setAssetFilter(
-                  (value as 'all' | 'available' | 'selected') ?? 'all',
+                  (value as typeof assetFilter) ?? 'all',
                 );
                 setReferenceCatalogPage(1);
               }}
               value={assetFilter}
             />
           </Group>
+          <Checkbox
+            checked={onlyFavorites}
+            label={referenceText('referenceLibrary.favoritesOnly')}
+            onChange={(event) => {
+              setOnlyFavorites(event.currentTarget.checked);
+              setReferenceCatalogPage(1);
+            }}
+          />
 
           {imageLab.assetsQuery.isFetching && <Loader size="sm" />}
           {imageLab.assetsQuery.isError && (
@@ -325,11 +338,7 @@ export function ImageRequestForm({
           {paginatedReferenceAssets.length ? (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
               {paginatedReferenceAssets.map((asset) => {
-                const alreadySelected = imageLab.references.some(
-                  (reference) =>
-                    reference.kind === 'asset' &&
-                    reference.assetId === asset.id,
-                );
+                const alreadySelected = selectedAssetIds.has(asset.id);
 
                 return (
                   <Card key={asset.id} padding="sm" radius="md" withBorder>
@@ -381,7 +390,12 @@ export function ImageRequestForm({
                         }}
                         value={renameDrafts[asset.id] ?? asset.label ?? ''}
                       />
-                      <Group justify="flex-end" wrap="nowrap">
+                      <Group gap="xs" justify="flex-end" wrap="wrap">
+                        <ReferenceFavoriteButton
+                          favorite={isFavorite(asset.id)}
+                          label={asset.label ?? referenceText('referenceLibrary.untitled')}
+                          onToggle={() => toggleFavorite(asset.id)}
+                        />
                         <Tooltip
                           label={
                             alreadySelected
@@ -814,6 +828,13 @@ export function ImageRequestForm({
                 {selectedReferencesLabel}
               </Accordion.Control>
               <Accordion.Panel>
+                {imageLab.supportsImageEditing && !referenceLimitReached && (
+                  <ReferenceSuggestions
+                    assets={suggest(imageLab.referenceAssets, selectedAssetIds)}
+                    mediaUrl={imageLab.mediaUrl}
+                    onSelect={imageLab.addReferenceAsset}
+                  />
+                )}
                 {imageLab.references.length ? (
                   <Stack gap="xs">
                     {imageLab.references.map((reference) => (

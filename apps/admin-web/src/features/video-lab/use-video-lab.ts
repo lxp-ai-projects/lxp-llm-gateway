@@ -9,6 +9,7 @@ import {
 import { adminApiUrl, gatewayApiClient } from '../../lib/api-client';
 import { getLocalizedErrorMessage } from '../../i18n/errors';
 import { removeReferenceMentions } from '../../lib/reference-mentions';
+import { useReferencePreferences } from '../../lib/use-reference-preferences';
 import type {
   GatewayImageAssetSummary,
   GatewayVideoGenerationJob,
@@ -68,6 +69,7 @@ class VideoLabValidationError extends Error {
 export function useVideoLab() {
   const { t } = useTranslation('video');
   const queryClient = useQueryClient();
+  const referencePreferences = useReferencePreferences();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const storedDraftRef = useRef<VideoLabDraft>(readStoredVideoLabDraft());
   const [providerId, setProviderId] = useState(
@@ -126,9 +128,9 @@ export function useVideoLab() {
     },
   });
   const assetsQuery = useQuery({
-    queryKey: ['image-assets'],
+    queryKey: ['image-assets', referencePreferences.scope],
     queryFn: () => gatewayApiClient.getImageAssets(),
-    enabled: catalogInitialized,
+    enabled: catalogInitialized && referencePreferences.scope !== null,
   });
   const activeJobQuery = useQuery({
     queryKey: ['video-job', activeJobId],
@@ -412,7 +414,7 @@ export function useVideoLab() {
         );
       }
 
-      return gatewayApiClient.generateVideo({
+      const job = await gatewayApiClient.generateVideo({
         ...request,
         providerId: retryProviderId,
         model: request.model,
@@ -422,6 +424,13 @@ export function useVideoLab() {
           ? request.generateAudio
           : undefined,
       });
+      if (job.status !== 'failed' && job.status !== 'cancelled') {
+        referencePreferences.recordUse([
+          ...(request.referenceImages ?? []),
+          ...(request.frameImages ?? []).map((frame) => frame.image),
+        ]);
+      }
+      return job;
     },
     onMutate: () => {
       setRequestError(null);
@@ -704,6 +713,7 @@ export function useVideoLab() {
     activeJobId,
     activeJob,
     referenceAssets: assetsQuery.data?.items ?? [],
+    referencePreferences,
     catalogQuery,
     historyQuery,
     assetsQuery,

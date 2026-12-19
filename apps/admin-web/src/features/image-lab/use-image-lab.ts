@@ -12,6 +12,7 @@ import type {
 } from '../../lib/api-client.types';
 import { createClientId } from '../../lib/id';
 import { removeReferenceMentions } from '../../lib/reference-mentions';
+import { useReferencePreferences } from '../../lib/use-reference-preferences';
 import type { ImageReferenceDraft } from './types';
 import { resolveImageFormDefaults } from './image-form-defaults';
 import { buildImageRequestPayload } from './image-request';
@@ -47,6 +48,7 @@ class ImageLabValidationError extends Error {
 export function useImageLab() {
   const { t } = useTranslation('image');
   const queryClient = useQueryClient();
+  const referencePreferences = useReferencePreferences();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [storedDraft] = useState(readStoredImageLabDraft);
   const [providerId, setProviderId] = useState(
@@ -116,9 +118,9 @@ export function useImageLab() {
     enabled: catalogInitialized,
   });
   const assetsQuery = useQuery({
-    queryKey: ['image-assets'],
+    queryKey: ['image-assets', referencePreferences.scope],
     queryFn: () => gatewayApiClient.getImageAssets(),
-    enabled: catalogInitialized,
+    enabled: catalogInitialized && referencePreferences.scope !== null,
   });
 
   const providers = catalogQuery.data?.providers ?? [];
@@ -307,7 +309,9 @@ export function useImageLab() {
       });
 
       if ('images' in payload) {
-        return gatewayApiClient.editImage(payload);
+        const response = await gatewayApiClient.editImage(payload);
+        referencePreferences.recordUse(payload.images);
+        return response;
       }
 
       return gatewayApiClient.generateImage(payload);
@@ -385,6 +389,7 @@ export function useImageLab() {
   const deleteAssetMutation = useMutation({
     mutationFn: (assetId: string) => gatewayApiClient.deleteImageAsset(assetId),
     onSuccess: (_, assetId) => {
+      referencePreferences.forget(assetId);
       removeSelectedReferences(
         (reference) => reference.kind === 'asset' && reference.assetId === assetId,
       );
@@ -442,7 +447,9 @@ export function useImageLab() {
 
   function addReferenceAsset(asset: GatewayImageAssetSummary) {
     setReferences((current) =>
-      [...current, mapAssetReference(asset)].slice(0, maxReferenceImages),
+      current.length >= maxReferenceImages || current.some(
+        (reference) => reference.kind === 'asset' && reference.assetId === asset.id,
+      ) ? current : [...current, mapAssetReference(asset)],
     );
   }
 
@@ -522,6 +529,7 @@ export function useImageLab() {
     setReferenceUrl,
     references,
     referenceAssets: assetsQuery.data?.items ?? [],
+    referencePreferences,
     requestError,
     results,
     history: historyQuery.data,

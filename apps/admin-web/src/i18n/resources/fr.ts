@@ -1,5 +1,12 @@
 export const fr = {
   common: {
+    referenceLibrary: {
+      favoritesOnly: 'Favoris uniquement',
+      favorite: '{{label}} dans les favoris',
+      suggested: 'Références suggérées',
+      use: 'Utiliser {{label}} comme référence',
+      untitled: 'Référence sans nom',
+    },
     referencePrompt: {
       hint: 'Tapez @ pour mentionner une image sélectionnée.',
       options: 'Images de référence sélectionnées',

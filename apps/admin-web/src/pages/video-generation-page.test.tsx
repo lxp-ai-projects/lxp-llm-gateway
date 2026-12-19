@@ -312,6 +312,7 @@ vi.mock('../lib/api-client', async () => {
   const actual = await vi.importActual('../lib/api-client');
   return {
     ...actual,
+    adminApiClient: { getSession: async () => ({ userUuid: 'user-1', activeTenantId: 'tenant-1' }) },
     gatewayApiClient: {
       getVideoCatalog: getVideoCatalogMock,
       getImageAssets: getImageAssetsMock,
@@ -640,6 +641,54 @@ test('VideoGenerationPage omits the aspect ratio when the model inherits it from
     aspectRatio: undefined,
     referenceImages: [{ type: 'image_url', url: 'https://example.com/source.png' }],
   })));
+});
+
+test('VideoGenerationPage prioritizes favorites and frequent references from the current tenant only', async () => {
+  const { items: [first] } = await getImageAssetsMock();
+  getImageAssetsMock.mockClear().mockResolvedValueOnce({
+    items: [
+      first!,
+      { ...first!, id: 'frequent', label: 'Frequent reference' },
+      { ...first!, id: 'favorite', label: 'Favorite reference' },
+      { ...first!, id: 'other-tenant', label: 'Other tenant preference' },
+    ],
+  });
+  window.localStorage.setItem('lab-reference-preferences:v1:["tenant-1","user-1"]', JSON.stringify({
+    'asset-upload-catalog-1': { favorite: false, uses: 1 },
+    frequent: { favorite: false, uses: 5 },
+    favorite: { favorite: true, uses: 0 },
+  }));
+  window.localStorage.setItem('lab-reference-preferences:v1:["tenant-2","user-1"]', JSON.stringify({
+    'other-tenant': { favorite: true, uses: 10 },
+  }));
+  renderWithProviders(<VideoGenerationPage />);
+
+  await screen.findByText('Suggested references');
+  expect(screen.getAllByRole('button', { name: /^Use .+ as a reference$/ }).map(
+    (button) => button.textContent,
+  )).toEqual(['Favorite reference', 'Frequent reference', 'Storyboard still']);
+});
+
+test('VideoGenerationPage filters catalog favorites and suggests an asset after a successful submission', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<VideoGenerationPage />);
+  await user.click(await screen.findByTestId('video-reference-catalog-open'));
+  const favorite = await screen.findByRole('button', { name: 'Favorite Storyboard still' });
+  await user.click(favorite);
+  await user.click(screen.getByRole('checkbox', { name: 'Favorites only' }));
+  expect(favorite).toHaveAttribute('aria-pressed', 'true');
+
+  await user.click(screen.getByTestId('video-reference-catalog-use-asset-upload-catalog-1'));
+  await user.click(favorite);
+  expect(screen.queryByRole('button', { name: 'Favorite Storyboard still' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Animate this storyboard' } });
+  await user.click(screen.getByTestId('video-submit'));
+  await waitFor(() => expect(generateVideoMock).toHaveBeenCalledWith(expect.objectContaining({
+    referenceImages: [{ type: 'asset', assetId: 'asset-upload-catalog-1' }],
+  })));
+  await user.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(await screen.findByRole('button', { name: 'Use Storyboard still as a reference' })).toBeEnabled();
 });
 
 test('VideoGenerationPage lets a removed shared asset reference be selected again', async () => {
