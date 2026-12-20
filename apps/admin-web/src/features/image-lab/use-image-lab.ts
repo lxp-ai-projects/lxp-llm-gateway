@@ -6,8 +6,9 @@ import { resolveMaxReferenceImages } from '@lxp/domain';
 import { adminApiUrl, gatewayApiClient } from '../../lib/api-client';
 import { getLocalizedErrorMessage } from '../../i18n/errors';
 import type {
-  GatewayGeneratedImage,
   GatewayImageAssetSummary,
+  GatewayImageGenerationResponse,
+  GatewayImageHistoryResponse,
   ProviderModelSummary,
 } from '../../lib/api-client.types';
 import { createClientId } from '../../lib/id';
@@ -96,7 +97,8 @@ export function useImageLab() {
   const [references, setReferences] = useState<ImageReferenceDraft[]>(
     () => storedDraft.references ?? [],
   );
-  const [results, setResults] = useState<GatewayGeneratedImage[]>([]);
+  const [generation, setGeneration] = useState<GatewayImageGenerationResponse | null>(null);
+  const results = generation?.images ?? [];
   const [requestError, setRequestError] = useState<string | null>(null);
   const [historyPage, setHistoryPage] = useState(DEFAULT_HISTORY_PAGE);
   const [showNanoGptPaidModels, setShowNanoGptPaidModels] = useState(
@@ -321,11 +323,11 @@ export function useImageLab() {
     },
     onSuccess: (response) => {
       setRequestError(null);
-      setResults(response.images);
+      setGeneration(response);
       void queryClient.invalidateQueries({ queryKey: ['image-history'] });
     },
     onError: (error) => {
-      setResults([]);
+      setGeneration(null);
       setRequestError(
         error instanceof ImageLabValidationError
           ? t(error.translationKey)
@@ -359,12 +361,31 @@ export function useImageLab() {
     mutationFn: (payload: { assetId: string; saved: boolean }) =>
       gatewayApiClient.setImageAssetSaved(payload.assetId, payload.saved),
     onSuccess: ({ asset }) => {
-      setResults((current) =>
-        current.map((image) =>
+      setGeneration((current) => current && {
+        ...current,
+        images: current.images.map((image) =>
           image.assetId === asset.id ? { ...image, saved: asset.saved } : image,
         ),
-      );
+      });
       void queryClient.invalidateQueries({ queryKey: ['image-history'] });
+    },
+  });
+  const deleteJobMutation = useMutation({
+    mutationFn: (item: GatewayImageHistoryResponse['items'][number]) =>
+      gatewayApiClient.deleteImageJob(item.id),
+    onSuccess: async (_, item) => {
+      setGeneration((current) => (current?.jobId === item.id ? null : current));
+      const deletedIds = new Set(item.images.map((image) => image.id));
+      removeSelectedReferences(
+        (reference) => reference.kind === 'asset' && deletedIds.has(reference.assetId),
+      );
+      await queryClient.invalidateQueries({ queryKey: ['image-history'] });
+      const refreshed = queryClient.getQueryData<GatewayImageHistoryResponse>([
+        'image-history', historyPage,
+      ]);
+      if (refreshed && refreshed.totalPages < historyPage) {
+        setHistoryPage((current) => current === historyPage ? refreshed.totalPages : current);
+      }
     },
   });
   const updateAssetMutation = useMutation({
@@ -544,6 +565,7 @@ export function useImageLab() {
     saveMutation,
     updateAssetMutation,
     deleteAssetMutation,
+    deleteJobMutation,
     supportsImageEditing,
     maxReferenceImages,
     canEdit,

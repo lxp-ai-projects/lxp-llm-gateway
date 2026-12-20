@@ -72,4 +72,6 @@ Custom size strings such as `1536x768` are exclusive with `aspectRatio`. Masks p
 
 Image Lab offers inline delivery. Cloud Storage results are returned to the API caller and retained in image history under `providerMetadata.storageOutputs` as index, URI and MIME type. Only materialized gateway assets appear in `images`. Use the API for storage-backed 4K, 8K, and SVG workflows and keep the returned references. See the [follow-up roadmap](../delivery/multimodal-provider-follow-up.md) for the remaining authentication and editing capabilities.
 
+To permanently remove an image generation from the gateway, call `DELETE /api/v1/images/jobs/{jobId}` with the owning user's session in the active tenant. It returns `{"deleted":true}` and removes the history entry and its stored image outputs. Cloud Storage objects remain under the caller's control.
+
 Provider references are the [xAI video overview](https://docs.grok.com/developers/model-capabilities/video/overview), [xAI discovery reference](https://docs.grok.com/developers/rest-api-reference/inference/models), [Google model discovery](https://ai.google.dev/api/models), and [Nano Banana 3 developer guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-nano-banana-3).

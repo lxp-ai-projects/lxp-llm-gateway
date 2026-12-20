@@ -1,5 +1,15 @@
 export const fr = {
   common: {
+    deleteGeneration: {
+      image: {
+        title: 'Supprimer cette génération d’images ?',
+        warning: 'L’entrée d’historique et toutes les images qu’elle a produites dans la passerelle seront définitivement supprimées. Cette génération ne pourra pas être récupérée.',
+      },
+      video: {
+        title: 'Supprimer cette génération de vidéos ?',
+        warning: 'L’entrée d’historique et toutes les vidéos qu’elle a produites dans la passerelle seront définitivement supprimées. Cette génération ne pourra pas être récupérée.',
+      },
+    },
     referenceLibrary: {
       favoritesOnly: 'Favoris uniquement',
       favorite: '{{label}} dans les favoris',

@@ -703,30 +703,25 @@ export class VideoApplicationService {
       authContext.activeTenantId,
       authContext.emailHash,
     );
-    const asset = await this.tenantRlsService.withTenantContext(
+    return this.tenantRlsService.withTenantContext(
       authContext.activeTenantId,
-      async (manager) =>
-        manager.getRepository(MediaAssetEntity).findOne({
+      async (manager) => {
+        const repository = manager.getRepository(MediaAssetEntity);
+        const asset = await repository.findOne({
           where: {
             id: assetId,
             tenantId: authContext.activeTenantId,
             userId: user.id,
           },
-        }),
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!asset) {
+          throw new NotFoundException('Video asset not found.');
+        }
+        asset.isSaved = request.saved;
+        return { asset: this.mapAssetOutput(await repository.save(asset)) };
+      },
     );
-    if (!asset) {
-      throw new NotFoundException('Video asset not found.');
-    }
-
-    asset.isSaved = request.saved;
-    const savedAsset = await this.tenantRlsService.withTenantContext(
-      authContext.activeTenantId,
-      async (manager) => manager.getRepository(MediaAssetEntity).save(asset),
-    );
-
-    return {
-      asset: this.mapAssetOutput(savedAsset),
-    };
   }
 
   async getAssetContent(

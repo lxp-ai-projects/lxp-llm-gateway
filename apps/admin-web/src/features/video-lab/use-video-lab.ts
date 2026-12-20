@@ -499,15 +499,18 @@ export function useVideoLab() {
 
   const deleteMutation = useMutation({
     mutationFn: (jobId: string) => gatewayApiClient.deleteVideoJob(jobId),
-    onSuccess: (_result, jobId) => {
+    onSuccess: async (_result, jobId) => {
       setRequestError(null);
       setSubmittedJob((current) => (current?.id === jobId ? null : current));
       setActiveJobId((current) => (current === jobId ? null : current));
-      void queryClient.invalidateQueries({ queryKey: ['video-history'] });
       void queryClient.invalidateQueries({ queryKey: ['video-job', jobId] });
-    },
-    onError: (error) => {
-      setRequestError(getLocalizedErrorMessage(error));
+      await queryClient.invalidateQueries({ queryKey: ['video-history'] });
+      const refreshed = queryClient.getQueryData<typeof historyQuery.data>([
+        'video-history', historyPage,
+      ]);
+      if (refreshed && refreshed.totalPages < historyPage) {
+        setHistoryPage((current) => current === historyPage ? refreshed.totalPages : current);
+      }
     },
   });
 

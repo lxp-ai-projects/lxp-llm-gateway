@@ -224,6 +224,13 @@ export const gatewayApiClient = {
     );
   },
 
+  async deleteImageJob(jobId: string): Promise<{ deleted: true }> {
+    return request<{ deleted: true }>(
+      `${gatewayControlPlaneUrl}/api/v1/images/jobs/${encodeURIComponent(jobId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
   async getImageHistory(page = 1): Promise<GatewayImageHistoryResponse> {
     return request<GatewayImageHistoryResponse>(
       `${gatewayControlPlaneUrl}/api/v1/images/history?page=${encodeURIComponent(String(page))}`,

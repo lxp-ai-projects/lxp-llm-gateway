@@ -104,12 +104,14 @@ class InMemoryRepository<T extends BaseEntity> {
   }
 
   async delete(criteria: Record<string, unknown>) {
-    const index = this.items.findIndex((item) =>
-      Object.entries(criteria).every(([key, value]) => item[key] === value),
-    );
-    if (index >= 0) {
-      this.items.splice(index, 1);
+    let affected = 0;
+    for (let index = this.items.length - 1; index >= 0; index--) {
+      if (Object.entries(criteria).every(([key, value]) => this.items[index][key] === value)) {
+        this.items.splice(index, 1);
+        affected++;
+      }
     }
+    return { affected };
   }
 }
 
@@ -650,6 +652,37 @@ test('ImageApplicationService resolves asset references before provider edit req
       mimeType: 'image/png',
     },
   ]);
+});
+
+test('ImageApplicationService deletes only the owning user’s generation and generated assets', async () => {
+  const { service, imageJobs, imageAssets, imageJobResults } = createImageService({
+    jobs: [
+      { id: 'own-job', tenantId: 'tenant-1', userId: 'user-1' },
+      { id: 'other-user-job', tenantId: 'tenant-1', userId: 'user-2' },
+      { id: 'other-tenant-job', tenantId: 'tenant-2', userId: 'user-1' },
+    ],
+    assets: [
+      { id: 'first-output', tenantId: 'tenant-1', userId: 'user-1', sourceType: 'generated' },
+      { id: 'saved-output', tenantId: 'tenant-1', userId: 'user-1', sourceType: 'generated', isSaved: true },
+      { id: 'reference', tenantId: 'tenant-1', userId: 'user-1', sourceType: 'upload' },
+    ],
+    results: [
+      { id: 'first-result', tenantId: 'tenant-1', jobId: 'own-job', assetId: 'first-output' },
+      { id: 'saved-result', tenantId: 'tenant-1', jobId: 'own-job', assetId: 'saved-output' },
+      { id: 'other-result', tenantId: 'tenant-2', jobId: 'other-tenant-job', assetId: 'foreign-output' },
+    ],
+  });
+  const auth = buildAuthContext();
+  for (const id of ['other-user-job', 'other-tenant-job']) {
+    await assert.rejects(() => service.deleteJob(id, auth), { status: 404 });
+  }
+
+  assert.deepEqual(await service.deleteJob('own-job', auth), { deleted: true });
+  await assert.rejects(() => service.deleteJob('own-job', auth), { status: 404 });
+  await assert.rejects(() => service.getAssetContent('first-output', auth), { status: 404 });
+  assert.deepEqual((await imageJobs.find()).map(({ id }) => id), ['other-user-job', 'other-tenant-job']);
+  assert.deepEqual((await imageAssets.find()).map(({ id }) => id), ['reference']);
+  assert.deepEqual((await imageJobResults.find()).map(({ id }) => id), ['other-result']);
 });
 
 test('ImageApplicationService paginates history by 10 items per page', async () => {

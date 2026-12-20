@@ -1,5 +1,15 @@
 export const en = {
   common: {
+    deleteGeneration: {
+      image: {
+        title: 'Delete this image generation?',
+        warning: 'This permanently deletes the history entry and all images it produced in the gateway. The generation cannot be recovered.',
+      },
+      video: {
+        title: 'Delete this video generation?',
+        warning: 'This permanently deletes the history entry and all videos it produced in the gateway. The generation cannot be recovered.',
+      },
+    },
     referenceLibrary: {
       favoritesOnly: 'Favorites only',
       favorite: 'Favorite {{label}}',

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -8,6 +8,7 @@ import { ImageGenerationPage } from './image-generation-page';
 
 const {
   deleteImageAssetMock,
+  deleteImageJobMock,
   editImageMock,
   getImageAssetsMock,
   generateImageMock,
@@ -19,6 +20,7 @@ const {
   uploadImageAssetMock,
 } = vi.hoisted(() => ({
   deleteImageAssetMock: vi.fn(async () => ({ deleted: true as const })),
+  deleteImageJobMock: vi.fn(async () => ({ deleted: true as const })),
   editImageMock: vi.fn(async () => ({
     requestId: 'request-edit-1',
     jobId: 'job-edit-1',
@@ -410,6 +412,7 @@ vi.mock('../lib/api-client', async () => {
       editImage: editImageMock,
       uploadImageAsset: uploadImageAssetMock,
       deleteImageAsset: deleteImageAssetMock,
+      deleteImageJob: deleteImageJobMock,
       updateImageAsset: updateImageAssetMock,
       setImageAssetSaved: setImageAssetSavedMock,
     },
@@ -418,6 +421,7 @@ vi.mock('../lib/api-client', async () => {
 
 beforeEach(() => {
   deleteImageAssetMock.mockClear();
+  deleteImageJobMock.mockClear();
   editImageMock.mockClear();
   getImageAssetsMock.mockClear();
   generateImageMock.mockClear();
@@ -435,6 +439,42 @@ beforeEach(() => {
       writeText: writeClipboardTextMock,
     },
   });
+});
+
+test('ImageGenerationPage confirms permanent deletion and returns to a valid history page', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<ImageGenerationPage />);
+
+  await screen.findByTestId('history-accordion-job-history-1');
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await screen.findByTestId('history-accordion-job-history-2');
+  const openDialog = async () => {
+    await user.click(screen.getByRole('button', { name: /^Delete$/ }));
+    return screen.findByRole('dialog', { name: 'Delete this image generation?' });
+  };
+  let dialog = await openDialog();
+  expect(within(dialog).getByText(/cannot be recovered/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(deleteImageJobMock).not.toHaveBeenCalled();
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+  dialog = await openDialog();
+  deleteImageJobMock.mockRejectedValueOnce(new Error('Deletion failed'));
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+  expect(screen.getByTestId('history-accordion-job-history-2')).toBeInTheDocument();
+
+  getImageHistoryMock.mockResolvedValueOnce({
+    items: [],
+    page: 2,
+    pageSize: 10,
+    totalItems: 10,
+    totalPages: 1,
+  });
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  expect(deleteImageJobMock).toHaveBeenLastCalledWith('job-history-2');
+  expect(await screen.findByTestId('history-accordion-job-history-1')).toBeInTheDocument();
+  expect(screen.queryByTestId('history-accordion-job-history-2')).not.toBeInTheDocument();
 });
 
 afterEach(() => {

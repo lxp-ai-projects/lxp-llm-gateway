@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -913,15 +913,25 @@ test('VideoGenerationPage retries a history job by repopulating the form and sub
   ).toBeInTheDocument();
 });
 
-test('VideoGenerationPage deletes a terminal job from the results panel', async () => {
+test('VideoGenerationPage confirms deletion from history and from the results panel', async () => {
   const user = userEvent.setup();
   renderWithProviders(<VideoGenerationPage />);
 
   await screen.findByRole('heading', { name: 'Video Generation Lab' });
+  await user.click(await screen.findByRole('button', { name: /^Delete$/ }));
+  const historyDialog = await screen.findByRole('dialog', { name: 'Delete this video generation?' });
+  await user.click(within(historyDialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(historyDialog).not.toBeInTheDocument());
+  expect(deleteVideoJobMock).not.toHaveBeenCalled();
+
   await user.click(
     await screen.findByRole('button', { name: 'Load in results' }),
   );
   await user.click(await screen.findByRole('button', { name: 'Delete job' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete this video generation?' });
+  expect(within(dialog).getByText(/cannot be recovered/)).toBeInTheDocument();
+  expect(deleteVideoJobMock).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
   await waitFor(() =>
     expect(deleteVideoJobMock).toHaveBeenCalledWith('history-video-job-1'),

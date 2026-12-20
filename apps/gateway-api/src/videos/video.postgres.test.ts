@@ -11,7 +11,11 @@ import { DataSource, type EntityManager } from 'typeorm';
 
 import type { GatewayAuthContext } from '../auth/auth.types';
 import { GatewayTelemetryService } from '../gateway/gateway-telemetry.service';
+import { ImageApplicationService } from '../images/image-application.service';
 import { AuditLogEntity } from '../persistence/entities/audit-log.entity';
+import { ImageAssetEntity } from '../persistence/entities/image-asset.entity';
+import { ImageJobEntity } from '../persistence/entities/image-job.entity';
+import { ImageJobResultEntity } from '../persistence/entities/image-job-result.entity';
 import { MediaAssetEntity } from '../persistence/entities/media-asset.entity';
 import { MediaGenerationJobEntity } from '../persistence/entities/media-generation-job.entity';
 import { UsageEventEntity } from '../persistence/entities/usage-event.entity';
@@ -51,8 +55,9 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
     const db = new DataSource({
       type: 'postgres', host: '127.0.0.1', port, username, password,
       database: 'postgres', installExtensions: false,
-      entities: [AuditLogEntity, UsageEventEntity, MediaGenerationJobEntity, MediaAssetEntity],
-      migrations: [path.join(__dirname, '../persistence/migrations/17130000000{06,07,11,12,13,14,15}-*.ts').replaceAll('\\', '/')],
+      entities: [AuditLogEntity, UsageEventEntity, MediaGenerationJobEntity, MediaAssetEntity,
+        ImageAssetEntity, ImageJobEntity, ImageJobResultEntity],
+      migrations: [path.join(__dirname, '../persistence/migrations/17130000000{00,01,02,03,05,06,07,09,11,12,13,14,15}-*.ts').replaceAll('\\', '/')],
     });
     connections.push(db);
     return db.initialize();
@@ -66,10 +71,14 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
     }
   }
   const owner = await connect('postgres');
-  await owner.query('CREATE TABLE tenant_model_access_rules (); CREATE TABLE tenant_policies ()');
-  assert.equal((await owner.runMigrations()).length, 7);
+  await owner.query(`CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+    CREATE TABLE tenant_model_access_rules (); CREATE TABLE tenant_policies ();
+    CREATE TABLE tenants (id uuid, slug text);
+    CREATE TABLE users (id uuid, last_active_tenant_id uuid)`);
+  assert.equal((await owner.runMigrations()).length, 13);
   await owner.query(`CREATE ROLE video_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${password}';
-    GRANT SELECT, INSERT, UPDATE, DELETE ON media_generation_jobs, media_assets, usage_events, audit_logs TO video_app`);
+    GRANT SELECT, INSERT, UPDATE, DELETE ON media_generation_jobs, media_assets, usage_events, audit_logs,
+      image_jobs, image_job_results, image_assets TO video_app`);
   await owner.destroy();
   const tenant = randomUUID();
   const other = randomUUID();
@@ -244,4 +253,59 @@ test('PostgreSQL serializes video admission and completion with tenant-scoped du
   assert.equal(rolledBack.status, 'failed');
   assert.deepEqual(await readdir(path.join(root, tenant)), before);
   assert.deepEqual((await instance.getAssetContent(assetId, auth)).data, bytes);
+
+  await t.test('deletes a terminal video without removing its usage record', async () => {
+    await assert.rejects(() => instance.deleteJob(jobId, foreign), { status: 404 });
+    await instance.setAssetSaved(assetId, { saved: true }, auth);
+    assert.deepEqual(await instance.deleteJob(jobId, auth), { deleted: true });
+    await assert.rejects(() => instance.getJob(jobId, auth), { status: 404 });
+    await assert.rejects(() => instance.getAssetContent(assetId, auth), { status: 404 });
+    assert.equal((await readdir(path.join(root, tenant))).length, before.length - 1);
+    await restarted.withTenantContext(tenant, async manager => {
+      assert.equal(await manager.countBy(UsageEventEntity, { requestId: jobs[0]!.requestId }), 1);
+    });
+  });
+
+  await t.test('deletes only the owning user’s image generation under RLS', async () => {
+    const otherUser = { ...auth, userId: randomUUID(), emailHash: 'other-user' };
+    const images = new ImageApplicationService(
+      { findOne: async ({ where }: { where: { emailHash: string } }) => ({
+        id: where.emailHash === auth.emailHash ? auth.userId : otherUser.userId,
+      }) } as never,
+      {} as never, { findOne: async () => ({}) } as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never,
+      {} as never, {} as never, restarted,
+    );
+    const seed = (tenantId: string, userId: string) =>
+      restarted.withTenantContext(tenantId, async manager => {
+        const job = await manager.save(ImageJobEntity, {
+          tenantId, userId, requestId: randomUUID(), providerId: 'xai',
+          model: 'fixture', prompt: 'fixture', mode: 'generation',
+        });
+        const asset = await manager.save(ImageAssetEntity, {
+          tenantId, userId, sourceType: 'generated',
+          mimeType: 'image/png', dataUrl: 'data:image/png;base64,YWJj',
+        });
+        await manager.save(ImageJobResultEntity, {
+          tenantId, jobId: job.id, assetId: asset.id, resultIndex: 0,
+        });
+        return { job, asset };
+      });
+    const local = await seed(tenant, auth.userId);
+    const remote = await seed(other, auth.userId);
+    await assert.rejects(() => images.deleteJob(remote.job.id, auth), { status: 404 });
+    await assert.rejects(() => images.deleteJob(local.job.id, otherUser), { status: 404 });
+    assert.deepEqual(await images.deleteJob(local.job.id, auth), { deleted: true });
+    await assert.rejects(() => images.getAssetContent(local.asset.id, auth), { status: 404 });
+    await restarted.withTenantContext(tenant, async manager => {
+      assert.equal(await manager.count(ImageJobEntity), 0);
+      assert.equal(await manager.count(ImageJobResultEntity), 0);
+      assert.equal(await manager.count(ImageAssetEntity), 0);
+    });
+    await restarted.withTenantContext(other, async manager => {
+      assert.equal(await manager.count(ImageJobEntity), 1);
+      assert.equal(await manager.count(ImageJobResultEntity), 1);
+      assert.equal(await manager.count(ImageAssetEntity), 1);
+    });
+  });
 });
