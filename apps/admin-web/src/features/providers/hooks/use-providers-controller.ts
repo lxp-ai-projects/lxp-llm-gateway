@@ -56,6 +56,8 @@ export function useProvidersController() {
   >(null);
   const [deleteCredentialSuccessMessage, setDeleteCredentialSuccessMessage] =
     useState<string | null>(null);
+  const [toggleCredentialError, setToggleCredentialError] = useState<string | null>(null);
+  const [toggleCredentialSuccess, setToggleCredentialSuccess] = useState<string | null>(null);
   const [defaultProviderId, setDefaultProviderId] = useState<string | null>(
     null,
   );
@@ -72,6 +74,11 @@ export function useProvidersController() {
   const [defaultVideoModel, setDefaultVideoModel] = useState<string | null>(
     null,
   );
+
+  const invalidateCredentialQueries = () => Promise.all([
+    'own-provider-credentials', 'provider-models', 'image-catalog-for-provider-settings',
+    'video-catalog-for-provider-settings', 'image-catalog', 'video-catalog',
+  ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
 
   const credentialsQuery = useQuery({
     queryKey: ['own-provider-credentials'],
@@ -241,9 +248,7 @@ export function useProvidersController() {
       resetCredentialForm();
       setCredentialSubmitError(null);
       setCredentialConflictPrompt(null);
-      await queryClient.invalidateQueries({
-        queryKey: ['own-provider-credentials'],
-      });
+      await invalidateCredentialQueries();
     },
     onError: (error) => {
       const apiError = error as Partial<ParsedApiError> | undefined;
@@ -278,12 +283,28 @@ export function useProvidersController() {
       ) {
         resetCredentialForm();
       }
-      await queryClient.invalidateQueries({
-        queryKey: ['own-provider-credentials'],
-      });
+      await invalidateCredentialQueries();
     },
     onError: (error) => {
       setDeleteCredentialError(getLocalizedErrorMessage(error));
+    },
+  });
+
+  const toggleCredentialMutation = useMutation({
+    mutationFn: (credential: ProviderCredentialSummary) =>
+      adminApiClient.updateOwnProviderCredential(credential.id, {
+        isActive: !credential.isActive,
+      }),
+    onSuccess: async (updated) => {
+      setToggleCredentialError(null);
+      setToggleCredentialSuccess(updated.isActive
+        ? 'providerCredentialsPanel.credentialEnabled'
+        : 'providerCredentialsPanel.credentialDisabled');
+      await invalidateCredentialQueries();
+    },
+    onError: (error) => {
+      setToggleCredentialSuccess(null);
+      setToggleCredentialError(getLocalizedErrorMessage(error));
     },
   });
 
@@ -473,6 +494,17 @@ export function useProvidersController() {
       : null,
     currentDefaultImageProviderId:
       providerSettingsQuery.data?.defaultImageProviderId ?? null,
+    currentDefaultVideoModel:
+      providerSettingsQuery.data?.defaultVideoModel ?? null,
+    currentDefaultVideoProviderDisplayName: providerSettingsQuery.data
+      ?.defaultVideoProviderId
+      ? resolveProviderDisplayName(
+          supportedProviders,
+          providerSettingsQuery.data.defaultVideoProviderId,
+        )
+      : null,
+    currentDefaultVideoProviderId:
+      providerSettingsQuery.data?.defaultVideoProviderId ?? null,
     defaultModel,
     defaultModelOptions,
     defaultProviderId,
@@ -506,6 +538,14 @@ export function useProvidersController() {
       void handleConflictAction('replace');
     },
     isDeleteCredentialPending: deleteCredentialMutation.isPending,
+    isToggleCredentialPending: toggleCredentialMutation.isPending,
+    toggleCredentialError,
+    toggleCredentialSuccess,
+    toggleCredential: (credential: ProviderCredentialSummary) => {
+      setToggleCredentialError(null);
+      setToggleCredentialSuccess(null);
+      toggleCredentialMutation.mutate(credential);
+    },
     isCredentialPending: upsertCredentialMutation.isPending,
     isDefaultsPending: saveDefaultsMutation.isPending,
     isModelLoading: modelsQuery.isPending,

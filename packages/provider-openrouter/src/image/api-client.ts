@@ -90,7 +90,7 @@ export class OpenRouterImageApiClient {
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new Error(`OpenRouter request timed out after ${timeoutMs} ms.`);
+        throw new Error(`OpenRouter request timed out after ${timeoutMs} ms.`, { cause: error });
       }
 
       throw error;

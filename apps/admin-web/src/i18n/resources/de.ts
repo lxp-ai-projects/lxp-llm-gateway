@@ -1,5 +1,26 @@
 export const de = {
   common: {
+    deleteGeneration: {
+      image: {
+        title: 'Diese Bildgenerierung löschen?',
+        warning: 'Der Verlaufseintrag und alle dabei im Gateway erzeugten Bilder werden endgültig gelöscht. Die Generierung kann nicht wiederhergestellt werden.',
+      },
+      video: {
+        title: 'Diese Videogenerierung löschen?',
+        warning: 'Der Verlaufseintrag und alle dabei im Gateway erzeugten Videos werden endgültig gelöscht. Die Generierung kann nicht wiederhergestellt werden.',
+      },
+    },
+    referenceLibrary: {
+      favoritesOnly: 'Nur Favoriten',
+      favorite: '{{label}} in den Favoriten',
+      suggested: 'Empfohlene Referenzen',
+      use: '{{label}} als Referenz verwenden',
+      untitled: 'Unbenannte Referenz',
+    },
+    referencePrompt: {
+      hint: 'Tippe @, um ein ausgewähltes Bild zu erwähnen.',
+      options: 'Ausgewählte Referenzbilder',
+    },
     actions: {
       cancel: 'Abbrechen',
       close: 'Schließen',

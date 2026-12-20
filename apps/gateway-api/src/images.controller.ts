@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -174,6 +175,21 @@ export class ImagesController {
     );
 
     return this.imageApplicationService.listHistory(query.page ?? 1, authContext);
+  }
+
+  @Delete('jobs/:jobId')
+  async deleteJob(
+    @Param('jobId', ParseUUIDPipe) jobId: string,
+    @Headers('authorization') authorizationHeader: string | undefined,
+    @Req()
+    httpRequest: Request & { cookies?: Record<string, string | undefined> },
+  ) {
+    const authContext = await this.gatewayAuthService.authenticateAccessToken(
+      authorizationHeader,
+      httpRequest.cookies?.lxp_access_token,
+    );
+
+    return this.imageApplicationService.deleteJob(jobId, authContext);
   }
 
   @Get('assets/:assetId/content')

@@ -11,6 +11,7 @@ const {
   getImageCatalogMock,
   getVideoCatalogMock,
   getModelsMock,
+  getGatewayModelsMock,
   getOwnProviderCredentialsMock,
   getOwnProviderSettingsMock,
   useSessionMock,
@@ -81,6 +82,10 @@ const {
       { id: 'mistral-medium', displayName: 'Mistral Medium' },
     ],
   })),
+  getGatewayModelsMock: vi.fn(async () => ({
+    providerId: 'nanogpt',
+    models: [],
+  })),
   getOwnProviderCredentialsMock: vi.fn(async () => [
     {
       id: 'credential-1',
@@ -150,6 +155,10 @@ vi.mock('../lib/api-client', () => ({
   },
 }));
 
+vi.mock('../lib/gateway-api-client', () => ({
+  gatewayApiClient: { getGatewayModels: getGatewayModelsMock },
+}));
+
 beforeEach(() => {
   createOwnProviderCredentialMock.mockClear();
   deleteOwnProviderCredentialMock.mockClear();
@@ -166,6 +175,8 @@ beforeEach(() => {
     ],
   });
   getModelsMock.mockClear();
+  getGatewayModelsMock.mockReset();
+  getGatewayModelsMock.mockResolvedValue({ providerId: 'nanogpt', models: [] });
   getOwnProviderCredentialsMock.mockClear();
   getOwnProviderSettingsMock.mockClear();
   updateOwnProviderCredentialMock.mockClear();
@@ -286,12 +297,30 @@ test('ProvidersPage lets the user edit their own credential token', async () => 
 }, 20_000);
 
 test('ProvidersPage shows the current gateway defaults and loads models for the selected provider', async () => {
+  getOwnProviderSettingsMock.mockResolvedValue({
+    userUuid: 'user-1',
+    defaultProviderId: 'nanogpt',
+    defaultModel: 'z-ai/glm-4.6:thinking',
+    defaultImageProviderId: 'nanogpt',
+    defaultImageModel: 'mistral-medium',
+    defaultVideoProviderId: 'nanogpt',
+    defaultVideoModel: 'video-model',
+  });
   renderWithProviders(<ProvidersPage />);
 
   expect(
     await screen.findByText('Current gateway defaults'),
   ).toBeInTheDocument();
   expect(getModelsMock).toHaveBeenCalledWith('nanogpt');
+  const defaults = screen.getByText('Current gateway defaults').closest('[role="alert"]');
+  expect(defaults).not.toBeNull();
+  expect(defaults).toHaveTextContent('Chat provider: NanoGPT');
+  expect(defaults).toHaveTextContent('Image provider: NanoGPT');
+  expect(defaults).toHaveTextContent('Video provider: NanoGPT');
+  expect(defaults).toHaveTextContent('Video model: video-model');
+  expect((await screen.findAllByText('Video default provider')).length).toBeGreaterThan(0);
+  await userEvent.setup().click(screen.getByText('primary', { selector: '.provider-credential-summary-copy *' }));
+  expect((await screen.findAllByText(/Used by gateway video defaults/)).length).toBeGreaterThan(0);
   expect(
     screen.getByText(
       /Anthropic, Groq, and Ollama do not currently expose image generation or image editing/,
@@ -300,6 +329,72 @@ test('ProvidersPage shows the current gateway defaults and loads models for the 
   expect(
     screen.getByTestId('providers-default-image-provider'),
   ).toHaveTextContent('NanoGPT');
+});
+
+test('ProvidersPage disables and re-enables a user credential without a secret', async () => {
+  let isActive = true;
+  const credential = {
+    id: 'credential-1', userUuid: 'user-1', providerId: 'nanogpt',
+    providerDisplayName: 'NanoGPT', label: 'primary', scope: 'user' as const,
+    maskedHint: '***oken', createdAt: '2026-04-17T00:00:00.000Z',
+    updatedAt: '2026-04-17T00:00:00.000Z', lastUsedAt: null,
+  };
+  getOwnProviderCredentialsMock.mockImplementation(async () => [{ ...credential, isActive }]);
+  updateOwnProviderCredentialMock.mockImplementation(async (_id, payload) => {
+    isActive = payload.isActive;
+    return { ...credential, isActive };
+  });
+  const user = userEvent.setup();
+  renderWithProviders(<ProvidersPage />);
+  await user.click((await screen.findAllByTestId('providers-toggle-credential-credential-1'))[0]!);
+  await waitFor(() => expect(updateOwnProviderCredentialMock).toHaveBeenCalledWith('credential-1', { isActive: false }));
+  await waitFor(() => expect(screen.getAllByText('Disabled').length).toBeGreaterThan(0));
+  expect(screen.getByText('Credential disabled.')).toBeInTheDocument();
+  await user.click((await screen.findAllByTestId('providers-toggle-credential-credential-1'))[0]!);
+  await waitFor(() => expect(updateOwnProviderCredentialMock).toHaveBeenCalledWith('credential-1', { isActive: true }));
+  await waitFor(() => expect(screen.getByText('Credential enabled.')).toBeInTheDocument());
+  expect(getOwnProviderCredentialsMock.mock.calls.length).toBeGreaterThanOrEqual(3);
+});
+
+test('ProvidersPage reports a failed credential status update', async () => {
+  updateOwnProviderCredentialMock.mockRejectedValueOnce(new Error('failure'));
+  const user = userEvent.setup();
+  renderWithProviders(<ProvidersPage />);
+  await user.click((await screen.findAllByTestId('providers-toggle-credential-credential-1'))[0]!);
+  expect(await screen.findByText('Unable to update credential')).toBeInTheDocument();
+  expect(screen.getAllByText('Active').length).toBeGreaterThan(0);
+});
+
+test('ProvidersPage diagnoses effective and explicit gateway model visibility', async () => {
+  const user = userEvent.setup();
+  getGatewayModelsMock.mockResolvedValueOnce({ providerId: 'nanogpt', models: [
+    { id: 'visible-model', displayName: 'Visible Model', capabilities: { reasoning: { supported: true, controls: ['effort'], source: { kind: 'provider-api', providerId: 'nanogpt', modelId: 'visible-model' } } } },
+  ] });
+  renderWithProviders(<ProvidersPage />);
+  await user.click(screen.getByRole('button', { name: 'Test gateway /models' }));
+  expect(await screen.findByText('visible-model')).toBeInTheDocument();
+  expect(screen.getByText('Visible Model')).toBeInTheDocument();
+  expect(screen.getByText('Supported')).toBeInTheDocument();
+  expect(getGatewayModelsMock).toHaveBeenCalledWith(undefined);
+  expect(screen.queryByText('mistral-medium')).not.toBeInTheDocument();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Explicit provider' }), 'groq');
+  await user.click(screen.getByRole('button', { name: 'Test selected provider' }));
+  await waitFor(() => expect(getGatewayModelsMock).toHaveBeenCalledWith('groq'));
+  expect(await screen.findByText(/No models are visible to you/)).toBeInTheDocument();
+});
+
+test('ProvidersPage shows gateway loading and sanitized errors', async () => {
+  let rejectRequest: ((error: Error) => void) | undefined;
+  getGatewayModelsMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+    rejectRequest = reject;
+  }));
+  const user = userEvent.setup();
+  renderWithProviders(<ProvidersPage />);
+  await user.click(screen.getByRole('button', { name: 'Test gateway /models' }));
+  expect(screen.getByText('Loading gateway models…')).toBeInTheDocument();
+  rejectRequest?.(new Error('internal stack trace'));
+  expect(await screen.findByText('The gateway model request failed. Check your access and try again.')).toBeInTheDocument();
+  expect(screen.queryByText('internal stack trace')).not.toBeInTheDocument();
 });
 
 test('ProvidersPage creates a new credential and ignores empty submit payloads', async () => {

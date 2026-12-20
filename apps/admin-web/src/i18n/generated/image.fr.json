@@ -33,6 +33,8 @@
   "imageRequestForm.cancelDelete": "Annuler la suppression",
   "imageRequestForm.cancelDeleteReference": "Annuler la suppression de la référence",
   "imageRequestForm.deleteReference": "Supprimer la référence",
+  "imageRequestForm.retryPreview": "Réessayer l’aperçu",
+  "imageRequestForm.retryCatalog": "Recharger les références",
   "imageRequestForm.noUploadedReferencesMatchTheCurrentFilters": "Aucune référence téléchargée ne correspond aux filtres actuels.",
   "imageRequestForm.page": "Page",
   "imageRequestForm.close": "Fermer",

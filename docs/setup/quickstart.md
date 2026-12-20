@@ -44,6 +44,8 @@ What this does:
 - sequences the gateway migration after the admin migration so the shared
   database bootstraps predictably
 
+For an organization-managed provider key, open Tenant Control → Provider Configurations → **Manage provider**, save a tenant credential, select **Tenant BYOK**, and save the provider configuration. On the Providers page, **Gateway model visibility** shows a policy-filtered listing for the authenticated gateway context. Google Cloud publisher availability can be unknown. The provider may still deny generation for a listed model.
+
 To stop the stack:
 
 ```bash

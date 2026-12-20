@@ -11,6 +11,7 @@ import {
 } from '@mantine/core';
 
 import type { GatewayVideoGenerationJob } from '../../../lib/api-client.types';
+import { DeleteGenerationButton } from '../../../components/delete-generation-button';
 import { formatDateTime } from '../../../i18n/format';
 import type { ReturnTypeUseVideoLab } from '../use-video-lab.types';
 
@@ -69,7 +70,7 @@ export function VideoHistoryPanel({
                         {t('videoHistoryPanel.loadInResults')}
                       </Button>
                       <Button
-                        disabled={!job.request}
+                        disabled={!isTerminalStatus(job.status) || !job.request}
                         loading={videoLab.generateMutation.isPending}
                         onClick={() => void videoLab.retryJob(job)}
                         size="xs"
@@ -77,21 +78,13 @@ export function VideoHistoryPanel({
                       >
                         {t('videoHistoryPanel.retry')}
                       </Button>
-                      <Button
-                        color="red"
-                        disabled={
-                          !isTerminalStatus(job.status) ||
-                          videoLab.deleteMutation.isPending
-                        }
-                        loading={videoLab.deleteMutation.isPending}
-                        onClick={() =>
-                          void videoLab.deleteMutation.mutate(job.id)
-                        }
+                      <DeleteGenerationButton
+                        kind="video"
+                        disabled={!isTerminalStatus(job.status) || videoLab.deleteMutation.isPending}
+                        label={t('videoHistoryPanel.delete')}
+                        onDelete={() => videoLab.deleteMutation.mutateAsync(job.id)}
                         size="xs"
-                        variant="light"
-                      >
-                        {t('videoHistoryPanel.delete')}
-                      </Button>
+                      />
                     </Group>
                   </Group>
 

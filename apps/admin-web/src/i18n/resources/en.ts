@@ -1,5 +1,26 @@
 export const en = {
   common: {
+    deleteGeneration: {
+      image: {
+        title: 'Delete this image generation?',
+        warning: 'This permanently deletes the history entry and all images it produced in the gateway. The generation cannot be recovered.',
+      },
+      video: {
+        title: 'Delete this video generation?',
+        warning: 'This permanently deletes the history entry and all videos it produced in the gateway. The generation cannot be recovered.',
+      },
+    },
+    referenceLibrary: {
+      favoritesOnly: 'Favorites only',
+      favorite: 'Favorite {{label}}',
+      suggested: 'Suggested references',
+      use: 'Use {{label}} as a reference',
+      untitled: 'Untitled reference',
+    },
+    referencePrompt: {
+      hint: 'Type @ to mention a selected image.',
+      options: 'Selected reference images',
+    },
     actions: {
       cancel: 'Cancel',
       close: 'Close',

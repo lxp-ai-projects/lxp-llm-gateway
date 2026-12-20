@@ -13,13 +13,14 @@
   },
   "dependencies": {
     "@lxp/contracts": "workspace:*",
-    "@lxp/domain": "workspace:*"
+    "@lxp/domain": "workspace:*",
+    "undici": "^7.30.5"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
     "lint": "eslint src --ext .ts",
-    "test": "node --test",
+    "test": "tsc -p tsconfig.json && node --test test/remote-media.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   }
 }

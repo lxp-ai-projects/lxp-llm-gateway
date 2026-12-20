@@ -55,6 +55,9 @@ jobs:
       - name: Test backend scope
         run: pnpm exec turbo run test --filter=@lxp/admin-api --filter=@lxp/gateway-api --concurrency=1
 
+      - name: Verify PostgreSQL video lifecycle and tenant isolation
+        run: pnpm --filter @lxp/gateway-api test:postgres
+
       - name: Coverage admin-api
         continue-on-error: true
         run: pnpm --filter @lxp/admin-api coverage

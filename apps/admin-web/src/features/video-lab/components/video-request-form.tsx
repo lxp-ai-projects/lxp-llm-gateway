@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { ReferencePromptInput } from '../../../components/reference-prompt-input';
+import { ReferenceFavoriteButton, ReferenceSuggestions } from '../../../components/reference-suggestions';
 import {
   Alert,
   Badge,
@@ -13,7 +15,6 @@ import {
   Stack,
   Text,
   TextInput,
-  Textarea,
   Title,
   Checkbox,
 } from '@mantine/core';
@@ -38,6 +39,7 @@ export function VideoRequestForm({
   videoLab: ReturnTypeUseVideoLab;
 }) {
   const { t } = useTranslation('video');
+  const { t: referenceText } = useTranslation('common');
   const [referenceCatalogOpened, setReferenceCatalogOpened] = useState(false);
   const [assetSearch, setAssetSearch] = useState('');
   const [assetSort, setAssetSort] = useState<'newest' | 'oldest' | 'label'>(
@@ -46,11 +48,14 @@ export function VideoRequestForm({
   const [assetFilter, setAssetFilter] = useState<
     'all' | 'available' | 'selected'
   >('all');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [referenceCatalogPage, setReferenceCatalogPage] = useState(1);
   const isSmallViewport = useMediaQuery('(max-width: 48em)');
   const capabilities = videoLab.capabilities;
   const family = videoLab.family;
-  const aspectRatios = capabilities?.supportedVideoAspectRatios ?? [];
+  const aspectRatios = capabilities?.singleImageInheritsAspectRatio && videoLab.references.length === 1
+    ? []
+    : capabilities?.supportedVideoAspectRatios ?? [];
   const resolutions = capabilities?.supportedVideoResolutions ?? [];
   const sizes = capabilities?.supportedVideoSizes ?? [];
   const durations = capabilities?.supportedVideoDurations ?? [];
@@ -63,8 +68,10 @@ export function VideoRequestForm({
   );
   const referenceLimitReached =
     videoLab.references.length >= videoLab.maxReferenceImages;
+  const { isFavorite, toggleFavorite, suggest } = videoLab.referencePreferences;
   const filteredReferenceAssets = videoLab.referenceAssets
     .filter((asset) => {
+      if (onlyFavorites && !isFavorite(asset.id)) return false;
       const normalizedSearch = assetSearch.trim().toLowerCase();
       if (
         normalizedSearch &&
@@ -102,9 +109,10 @@ export function VideoRequestForm({
     1,
     Math.ceil(filteredReferenceAssets.length / REFERENCE_CATALOG_PAGE_SIZE),
   );
+  const currentPage = Math.min(referenceCatalogPage, referenceCatalogTotalPages);
   const paginatedReferenceAssets = filteredReferenceAssets.slice(
-    (referenceCatalogPage - 1) * REFERENCE_CATALOG_PAGE_SIZE,
-    referenceCatalogPage * REFERENCE_CATALOG_PAGE_SIZE,
+    (currentPage - 1) * REFERENCE_CATALOG_PAGE_SIZE,
+    currentPage * REFERENCE_CATALOG_PAGE_SIZE,
   );
 
   function openReferenceCatalog() {
@@ -193,13 +201,21 @@ export function VideoRequestForm({
               label={t('videoRequestForm.filter')}
               onChange={(value) => {
                 setAssetFilter(
-                  (value as 'all' | 'available' | 'selected') ?? 'all',
+                  (value as typeof assetFilter) ?? 'all',
                 );
                 setReferenceCatalogPage(1);
               }}
               value={assetFilter}
             />
           </Group>
+          <Checkbox
+            checked={onlyFavorites}
+            label={referenceText('referenceLibrary.favoritesOnly')}
+            onChange={(event) => {
+              setOnlyFavorites(event.currentTarget.checked);
+              setReferenceCatalogPage(1);
+            }}
+          />
 
           {paginatedReferenceAssets.length ? (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
@@ -214,8 +230,10 @@ export function VideoRequestForm({
                       videoLab.mediaUrl(asset.contentUrl) ?? asset.contentUrl
                     }
                     disabled={referenceLimitReached}
+                    favorite={isFavorite(asset.id)}
                     key={asset.id}
                     onSelect={() => videoLab.addReferenceAsset(asset)}
+                    onToggleFavorite={() => toggleFavorite(asset.id)}
                   />
                 );
               })}
@@ -229,12 +247,12 @@ export function VideoRequestForm({
           <Group justify="space-between" wrap="wrap">
             <Text c="dimmed" size="sm">
               {t('videoRequestForm.page')}
-              {referenceCatalogPage} / {referenceCatalogTotalPages}
+              {currentPage} / {referenceCatalogTotalPages}
             </Text>
             <Pagination
               onChange={setReferenceCatalogPage}
               total={referenceCatalogTotalPages}
-              value={referenceCatalogPage}
+              value={currentPage}
             />
             <Button onClick={closeReferenceCatalog} variant="default">
               {t('videoRequestForm.close')}
@@ -315,12 +333,11 @@ export function VideoRequestForm({
             </Card>
           ) : null}
 
-          <Textarea
-            autosize
+          <ReferencePromptInput
             data-testid="video-prompt-input"
             label={t('videoRequestForm.prompt')}
-            minRows={5}
-            onChange={(event) => videoLab.setPrompt(event.currentTarget.value)}
+            onChange={videoLab.setPrompt}
+            references={videoLab.references}
             placeholder={t(
               'videoRequestForm.describeTheMotionCameraMovementSubjectAnd',
             )}
@@ -474,6 +491,13 @@ export function VideoRequestForm({
               </Text>
 
               <Stack gap="xs">
+                {!referenceLimitReached && (
+                  <ReferenceSuggestions
+                    assets={suggest(videoLab.referenceAssets, selectedAssetIds)}
+                    mediaUrl={videoLab.mediaUrl}
+                    onSelect={videoLab.addReferenceAsset}
+                  />
+                )}
                 <Text fw={600} size="sm">
                   {t('videoRequestForm.selectedReferences')}
                 </Text>
@@ -580,6 +604,10 @@ export function VideoRequestForm({
             </Alert>
           ) : null}
 
+          {videoLab.invalidOptions ? (
+            <Alert color="orange">{t('videoRequestForm.errors.invalidOptions')}</Alert>
+          ) : null}
+
           {videoLab.requestError ? (
             <Alert color="red" title={t('videoRequestForm.videoRequestFailed')}>
               {videoLab.requestError}
@@ -588,6 +616,7 @@ export function VideoRequestForm({
 
           <Button
             data-testid="video-submit"
+            disabled={videoLab.invalidOptions || !videoLab.familyValidation.ok}
             leftSection={<IconVideo size={16} />}
             loading={videoLab.generateMutation.isPending}
             onClick={() => videoLab.generateMutation.mutate(undefined)}
@@ -607,15 +636,20 @@ function ReferenceCatalogAssetCard({
   assetSrc,
   alreadySelected,
   disabled,
+  favorite,
   onSelect,
+  onToggleFavorite,
 }: {
   asset: GatewayImageAssetSummary;
   assetSrc: string;
   alreadySelected: boolean;
   disabled: boolean;
+  favorite: boolean;
   onSelect: () => void;
+  onToggleFavorite: () => void;
 }) {
   const { t } = useTranslation('video');
+  const { t: referenceText } = useTranslation('common');
   return (
     <Card padding="sm" radius="md" withBorder>
       <Stack gap="xs">
@@ -635,6 +669,11 @@ function ReferenceCatalogAssetCard({
           <Badge color="gray" size="sm" variant="light">
             {t('referenceCatalogAssetCard.upload')}
           </Badge>
+          <ReferenceFavoriteButton
+            favorite={favorite}
+            label={asset.label ?? referenceText('referenceLibrary.untitled')}
+            onToggle={onToggleFavorite}
+          />
           <Badge
             color={alreadySelected ? 'teal' : 'blue'}
             size="sm"

@@ -28,7 +28,7 @@ export class MediaStorageService {
     const absolutePath = this.resolveStoragePath(relativePath);
 
     await mkdir(path.dirname(absolutePath), { recursive: true });
-    await writeFile(absolutePath, input.data);
+    await writeFile(absolutePath, input.data, { flag: 'wx' });
 
     return {
       storageKey: relativePath.replace(/\\/g, '/'),

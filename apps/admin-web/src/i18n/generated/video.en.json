@@ -139,5 +139,6 @@
   "videoRequestForm.errors.promptRequired": "A prompt is required.",
   "videoRequestForm.errors.modelRequired": "A video model must be selected.",
   "videoRequestForm.errors.referenceImagesUnsupported": "This model does not support reference images.",
+  "videoRequestForm.errors.invalidOptions": "Check the reference count, duration and resolution for the selected model and inputs.",
   "videoRequestForm.errors.modelFamilyUnsupported": "This request is not supported by the selected model family."
 }

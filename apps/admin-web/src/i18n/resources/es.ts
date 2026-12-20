@@ -1,5 +1,26 @@
 export const es = {
   common: {
+    deleteGeneration: {
+      image: {
+        title: '¿Eliminar esta generación de imágenes?',
+        warning: 'La entrada del historial y todas las imágenes que produjo en la pasarela se eliminarán definitivamente. La generación no se podrá recuperar.',
+      },
+      video: {
+        title: '¿Eliminar esta generación de videos?',
+        warning: 'La entrada del historial y todos los videos que produjo en la pasarela se eliminarán definitivamente. La generación no se podrá recuperar.',
+      },
+    },
+    referenceLibrary: {
+      favoritesOnly: 'Solo favoritos',
+      favorite: '{{label}} en favoritos',
+      suggested: 'Referencias sugeridas',
+      use: 'Usar {{label}} como referencia',
+      untitled: 'Referencia sin nombre',
+    },
+    referencePrompt: {
+      hint: 'Escribe @ para mencionar una imagen seleccionada.',
+      options: 'Imágenes de referencia seleccionadas',
+    },
     actions: {
       cancel: 'Cancelar',
       close: 'Cerrar',

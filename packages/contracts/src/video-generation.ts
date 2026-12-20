@@ -26,6 +26,14 @@ export interface GatewayVideoFrameImageReference {
   frameType: VideoFrameType;
 }
 
+export interface XAiVideoProviderOptions {
+  mode?: 'reference-to-video' | 'edit-video' | 'extend-video';
+  videoUrl?: string;
+  referenceImageUrls?: string[];
+  presetVoiceIds?: string[];
+  keyframes?: Array<{ imageUrl: string; timestampSeconds: number }>;
+}
+
 export interface GatewayVideoGenerationRequest {
   providerId?: ProviderId;
   model?: string;
@@ -68,6 +76,7 @@ export interface GatewayVideoAssetSaveResponse {
   asset: GatewayVideoOutput;
 }
 export interface GatewayVideoGenerationJob {
+  canCancel?: boolean;
   id: string;
   requestId: string;
   providerId: ProviderId;
@@ -114,6 +123,8 @@ export interface GatewayVideoCatalogModel {
     }>;
     supportedVideoFrameTypes?: Array<'first_frame' | 'last_frame'>;
     supportsVideoReferenceImages?: boolean;
+    singleImageInheritsAspectRatio?: boolean;
+    multiImageLimits?: { resolutions: string[]; maxDurationSeconds: number };
     supportsVideoAudioGeneration?: boolean;
     allowedVideoProviderParameters?: string[];
     maxGeneratedVideosPerRequest?: number;

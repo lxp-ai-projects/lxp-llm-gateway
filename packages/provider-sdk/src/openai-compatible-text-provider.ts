@@ -239,6 +239,7 @@ export class OpenAiCompatibleTextProviderAdapter implements LlmProviderAdapter {
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw new Error(
           `${this.options.displayName} request timed out after ${timeoutMs} ms.`,
+          { cause: error },
         );
       }
 

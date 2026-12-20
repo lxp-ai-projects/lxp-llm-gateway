@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsIn,
@@ -7,7 +8,9 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   Max,
+  MaxLength,
   Min,
   MinLength,
   ValidateNested,
@@ -37,7 +40,8 @@ export class GatewayVideoGenerationRequestDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(1)
+  @MaxLength(200)
+  @Matches(/\S/)
   idempotencyKey?: string;
 
   @IsString()
@@ -75,6 +79,7 @@ export class GatewayVideoGenerationRequestDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(2)
   @ValidateNested({ each: true })
   @Type(() => GatewayVideoFrameImageReferenceDto)
   frameImages?: GatewayVideoFrameImageReferenceDto[];

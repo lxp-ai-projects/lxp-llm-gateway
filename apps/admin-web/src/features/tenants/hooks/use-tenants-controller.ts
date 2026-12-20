@@ -1087,6 +1087,9 @@ export function useTenantsController() {
         value === 'hybrid'
       ) {
         setEditProviderCredentialMode(value);
+        if (value === 'tenant_byok') {
+          setEditProviderAllowTenantFallback(true);
+        }
       }
     },
     onEditProviderPreferUserCredentialsChange:

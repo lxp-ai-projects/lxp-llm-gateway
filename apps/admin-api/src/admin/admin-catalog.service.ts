@@ -153,6 +153,7 @@ export class AdminCatalogService {
         provider,
         user.id,
         providerAccess,
+        tenant.id,
       );
       const models = listedModels.map((model) => {
         const reasoning = resolveChatReasoningCapability(
@@ -713,6 +714,7 @@ export class AdminCatalogService {
     provider: LlmProviderAdapter,
     userId: string,
     providerAccess: ProviderAccessConfig,
+    tenantId: string,
   ) {
     assertProviderAccessIsValid(provider.providerId, providerAccess);
     assertCatalogProviderBaseUrlIsSafe(provider.providerId, providerAccess);
@@ -723,6 +725,7 @@ export class AdminCatalogService {
         provider.listModels!({
           requestId: randomUUID(),
           userId,
+          tenantId,
           providerAccess,
         }),
         new Promise<never>((_, reject) => {

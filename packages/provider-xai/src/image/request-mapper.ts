@@ -4,6 +4,7 @@ import type {
   CanonicalImageGenerateRequest,
   ImageModelDescriptor,
 } from '@lxp/provider-sdk';
+import { mapXAiImageMentions } from '../reference-prompt.js';
 
 export function buildXAiImageGenerationRequest(
   request: CanonicalImageGenerateRequest,
@@ -32,7 +33,9 @@ export async function buildXAiImageEditRequest(
 
   return {
     model: model.id,
-    prompt: request.prompt,
+    prompt: model.id === 'grok-imagine-image-2.0' && mappedImages.length > 1
+      ? mapXAiImageMentions(request.prompt, mappedImages.length)
+      : request.prompt,
     n: request.n,
     aspect_ratio: request.aspectRatio,
     response_format: request.responseFormat,

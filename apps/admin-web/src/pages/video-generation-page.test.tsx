@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -312,6 +312,7 @@ vi.mock('../lib/api-client', async () => {
   const actual = await vi.importActual('../lib/api-client');
   return {
     ...actual,
+    adminApiClient: { getSession: async () => ({ userUuid: 'user-1', activeTenantId: 'tenant-1' }) },
     gatewayApiClient: {
       getVideoCatalog: getVideoCatalogMock,
       getImageAssets: getImageAssetsMock,
@@ -459,6 +460,26 @@ test('VideoGenerationPage shows submission progress while the provider request i
   ).toBeInTheDocument();
 });
 
+test('VideoGenerationPage inserts a selected reference mention by mouse', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<VideoGenerationPage />);
+  const referenceInput = await screen.findByTestId('video-reference-url-input');
+  for (const name of ['first', 'second']) {
+    fireEvent.change(referenceInput, { target: { value: `https://example.com/${name}.png` } });
+    await user.click(screen.getByTestId('video-add-reference-url'));
+  }
+
+  const prompt = screen.getByTestId('video-prompt-input');
+  await user.click(prompt);
+  fireEvent.change(prompt, { target: { value: 'Use @ for the opening' } });
+  (prompt as HTMLTextAreaElement).setSelectionRange(5, 5);
+  fireEvent.select(prompt);
+  await user.click(await screen.findByRole('option', { name: /@image2/ }));
+  expect(prompt).toHaveValue('Use @image2 for the opening');
+  expect(prompt).toHaveFocus();
+  expect(screen.queryByRole('listbox', { name: 'Selected reference images' })).not.toBeInTheDocument();
+});
+
 test('VideoGenerationPage restores the saved draft after a remount-like refresh', async () => {
   window.localStorage.setItem(
     VIDEO_LAB_DRAFT_STORAGE_KEY,
@@ -583,6 +604,91 @@ test('VideoGenerationPage submits an image-to-video job using a selected uploade
   expect(screen.getByText('Gateway request snapshot')).toBeInTheDocument();
   expect(screen.getByText('Provider metadata')).toBeInTheDocument();
   expect(screen.getByText(/"upstreamStatus": "completed"/)).toBeInTheDocument();
+});
+
+test('VideoGenerationPage omits the aspect ratio when the model inherits it from one image', async () => {
+  const user = userEvent.setup();
+  getVideoCatalogMock.mockResolvedValueOnce({
+    providers: [{
+      providerId: 'xai',
+      displayName: 'xAI',
+      defaultModelId: 'grok-imagine-video-1.5-lite',
+      models: [{
+        id: 'grok-imagine-video-1.5-lite',
+        displayName: 'Grok Imagine Video 1.5 Lite',
+        capabilities: {
+          supportsVideoReferenceImages: true,
+          singleImageInheritsAspectRatio: true,
+          maxReferenceImagesPerRequest: 1,
+          supportedVideoAspectRatios: [{ value: '16:9', label: '16:9' }],
+          videoDefaults: { aspectRatio: '16:9' },
+        },
+      }],
+    }],
+  } as never);
+  renderWithProviders(<VideoGenerationPage />);
+  await screen.findByTestId('video-aspect-ratio-select');
+  fireEvent.change(screen.getByTestId('video-reference-url-input'), {
+    target: { value: 'https://example.com/source.png' },
+  });
+  await user.click(screen.getByTestId('video-add-reference-url'));
+  expect(screen.queryByTestId('video-aspect-ratio-select')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Animate the sketch' } });
+  await user.click(screen.getByTestId('video-submit'));
+  await waitFor(() => expect(generateVideoMock).toHaveBeenCalledWith(expect.objectContaining({
+    providerId: 'xai',
+    model: 'grok-imagine-video-1.5-lite',
+    aspectRatio: undefined,
+    referenceImages: [{ type: 'image_url', url: 'https://example.com/source.png' }],
+  })));
+});
+
+test('VideoGenerationPage prioritizes favorites and frequent references from the current tenant only', async () => {
+  const { items: [first] } = await getImageAssetsMock();
+  getImageAssetsMock.mockClear().mockResolvedValueOnce({
+    items: [
+      first!,
+      { ...first!, id: 'frequent', label: 'Frequent reference' },
+      { ...first!, id: 'favorite', label: 'Favorite reference' },
+      { ...first!, id: 'other-tenant', label: 'Other tenant preference' },
+    ],
+  });
+  window.localStorage.setItem('lab-reference-preferences:v1:["tenant-1","user-1"]', JSON.stringify({
+    'asset-upload-catalog-1': { favorite: false, uses: 1 },
+    frequent: { favorite: false, uses: 5 },
+    favorite: { favorite: true, uses: 0 },
+  }));
+  window.localStorage.setItem('lab-reference-preferences:v1:["tenant-2","user-1"]', JSON.stringify({
+    'other-tenant': { favorite: true, uses: 10 },
+  }));
+  renderWithProviders(<VideoGenerationPage />);
+
+  await screen.findByText('Suggested references');
+  expect(screen.getAllByRole('button', { name: /^Use .+ as a reference$/ }).map(
+    (button) => button.textContent,
+  )).toEqual(['Favorite reference', 'Frequent reference', 'Storyboard still']);
+});
+
+test('VideoGenerationPage filters catalog favorites and suggests an asset after a successful submission', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<VideoGenerationPage />);
+  await user.click(await screen.findByTestId('video-reference-catalog-open'));
+  const favorite = await screen.findByRole('button', { name: 'Favorite Storyboard still' });
+  await user.click(favorite);
+  await user.click(screen.getByRole('checkbox', { name: 'Favorites only' }));
+  expect(favorite).toHaveAttribute('aria-pressed', 'true');
+
+  await user.click(screen.getByTestId('video-reference-catalog-use-asset-upload-catalog-1'));
+  await user.click(favorite);
+  expect(screen.queryByRole('button', { name: 'Favorite Storyboard still' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Animate this storyboard' } });
+  await user.click(screen.getByTestId('video-submit'));
+  await waitFor(() => expect(generateVideoMock).toHaveBeenCalledWith(expect.objectContaining({
+    referenceImages: [{ type: 'asset', assetId: 'asset-upload-catalog-1' }],
+  })));
+  await user.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(await screen.findByRole('button', { name: 'Use Storyboard still as a reference' })).toBeEnabled();
 });
 
 test('VideoGenerationPage lets a removed shared asset reference be selected again', async () => {
@@ -730,6 +836,7 @@ test('VideoGenerationPage polls the active job until a terminal succeeded state 
 test('VideoGenerationPage cancels a non-terminal job from the results panel', async () => {
   const user = userEvent.setup();
   getVideoJobMock.mockResolvedValueOnce({
+    canCancel: true,
     id: 'video-job-1',
     requestId: 'request-video-1',
     providerId: 'openrouter',
@@ -806,15 +913,25 @@ test('VideoGenerationPage retries a history job by repopulating the form and sub
   ).toBeInTheDocument();
 });
 
-test('VideoGenerationPage deletes a terminal job from the results panel', async () => {
+test('VideoGenerationPage confirms deletion from history and from the results panel', async () => {
   const user = userEvent.setup();
   renderWithProviders(<VideoGenerationPage />);
 
   await screen.findByRole('heading', { name: 'Video Generation Lab' });
+  await user.click(await screen.findByRole('button', { name: /^Delete$/ }));
+  const historyDialog = await screen.findByRole('dialog', { name: 'Delete this video generation?' });
+  await user.click(within(historyDialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(historyDialog).not.toBeInTheDocument());
+  expect(deleteVideoJobMock).not.toHaveBeenCalled();
+
   await user.click(
     await screen.findByRole('button', { name: 'Load in results' }),
   );
   await user.click(await screen.findByRole('button', { name: 'Delete job' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete this video generation?' });
+  expect(within(dialog).getByText(/cannot be recovered/)).toBeInTheDocument();
+  expect(deleteVideoJobMock).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
   await waitFor(() =>
     expect(deleteVideoJobMock).toHaveBeenCalledWith('history-video-job-1'),
@@ -832,4 +949,39 @@ test('VideoGenerationPage model selector supports catalog search', async () => {
   await user.type(modelSelect, 'model-that-does-not-exist');
 
   expect(await screen.findByText('No models found')).toBeInTheDocument();
+});
+
+test.each([
+  ['grok-imagine-video-1.5', '1080p', 8, 15],
+  ['grok-imagine-video', '720p', 15, 10],
+] as const)('Video Lab blocks stale multi-image choices for %s', async (id, resolution, durationSeconds, maxDurationSeconds) => {
+  const user = userEvent.setup();
+  getVideoCatalogMock.mockResolvedValueOnce({
+    providers: [{ providerId: 'xai', displayName: 'xAI', defaultModelId: id,
+      models: [{ id, displayName: id, capabilities: {
+        supportsVideoReferenceImages: true, maxReferenceImagesPerRequest: 7,
+        supportedVideoDurations: [8, 15].map(value => ({ value, label: String(value) })),
+        supportedVideoResolutions: ['720p', '1080p'].map(value => ({ value, label: value })),
+        multiImageLimits: { resolutions: ['720p'], maxDurationSeconds },
+        videoDefaults: { resolution, durationSeconds },
+      } }],
+    }],
+  } as never);
+  renderWithProviders(<VideoGenerationPage />);
+  await screen.findByTestId('video-resolution-select');
+  fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'Animate' } });
+  for (const name of ['first', 'second']) {
+    fireEvent.change(screen.getByTestId('video-reference-url-input'), {
+      target: { value: 'https://example.com/' + name + '.png' },
+    });
+    await user.click(screen.getByTestId('video-add-reference-url'));
+  }
+  expect(screen.getByTestId('video-submit')).toBeDisabled();
+  expect(generateVideoMock).not.toHaveBeenCalled();
+  const choice = resolution === '1080p' ? 'resolution' : 'duration';
+  await user.click(screen.getByTestId('video-' + choice + '-select'));
+  expect(screen.queryByRole('option', { name: choice === 'resolution' ? '1080p' : '15' })).toBeNull();
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(screen.getByTestId('video-' + choice + '-select')).toHaveValue(choice === 'resolution' ? '720p' : '8');
+  expect(screen.getByTestId('video-submit')).toBeEnabled();
 });

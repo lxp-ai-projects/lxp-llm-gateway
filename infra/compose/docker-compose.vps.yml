@@ -155,7 +155,12 @@ services:
       context: ../..
       dockerfile: apps/gateway-api/Dockerfile
     restart: unless-stopped
-    environment: *gateway_api_environment
+    environment:
+      <<: *gateway_api_environment
+      GATEWAY_MEDIA_STORAGE_DIR: /app/tmp/gateway-media
+    # Existing installations must first follow docs/delivery/gateway-media-migration.md.
+    volumes:
+      - gateway_media:/app/tmp/gateway-media
     depends_on:
       postgres:
         condition: service_healthy
@@ -203,4 +208,5 @@ services:
       start_period: 10s
 
 volumes:
+  gateway_media:
   postgres_vps_data:

@@ -45,6 +45,7 @@ export class NanoGptProviderAdapter implements LlmProviderAdapter {
   } as const;
 
   private readonly baseUrl: string;
+  readonly videoPollTimeoutMs: number;
   private readonly requestTimeoutMs: number;
   private readonly imageApiClient: NanoGptImageApiClient;
   private readonly videoApiClient: NanoGptVideoApiClient;
@@ -61,6 +62,7 @@ export class NanoGptProviderAdapter implements LlmProviderAdapter {
   ) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.requestTimeoutMs = requestTimeoutMs;
+    this.videoPollTimeoutMs = imageRequestTimeoutMs;
     this.imageApiClient = new NanoGptImageApiClient(
       this.baseUrl,
       imageRequestTimeoutMs,
@@ -483,7 +485,7 @@ export class NanoGptProviderAdapter implements LlmProviderAdapter {
       });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new Error(`NanoGPT request timed out after ${timeoutMs} ms.`);
+        throw new Error(`NanoGPT request timed out after ${timeoutMs} ms.`, { cause: error });
       }
 
       throw error;

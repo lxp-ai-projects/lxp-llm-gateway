@@ -333,6 +333,24 @@ test('gatewayApiClient.getModels encodes providerId in the query string', async 
   );
 });
 
+test('gatewayApiClient.getGatewayModels calls the real gateway with and without providerId', async () => {
+  vi.mocked(fetch).mockImplementation(async () =>
+    jsonResponse({ providerId: 'nanogpt', models: [] }),
+  );
+
+  await gatewayApiClient.getGatewayModels();
+  await gatewayApiClient.getGatewayModels('nano gpt');
+
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringMatching(/:3001\/api\/v1\/models$/),
+    expect.objectContaining({ credentials: 'include' }),
+  );
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringMatching(/:3001\/api\/v1\/models\?providerId=nano%20gpt$/),
+    expect.objectContaining({ credentials: 'include' }),
+  );
+});
+
 test('gatewayApiClient.chatStream fails clearly when the stream body is missing', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 200 }));
 

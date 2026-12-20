@@ -120,16 +120,16 @@ export class ImageApplicationService {
       }
 
       try {
-        const providerAccess =
+        const { providerAccess, credentialScopeUsed } =
           await this.providerCredentialService
-            .resolveProviderAccess(authContext, provider.providerId)
-            .catch(() => ({
-              headers: {},
-            }));
+            .resolveProviderAccessWithSource(authContext, provider.providerId)
+            .catch(() => ({ providerAccess: { headers: {} }, credentialScopeUsed: undefined }));
         const catalog = await provider.listImageCatalog({
           requestId: crypto.randomUUID(),
           userId: authContext.userId,
+          tenantId: authContext.activeTenantId,
           providerAccess,
+          metadata: { credentialScopeUsed },
         });
 
         const filteredProvider =
@@ -237,6 +237,7 @@ export class ImageApplicationService {
           requestId,
           userId: authContext.userId,
           providerAccess,
+          metadata: { credentialScopeUsed },
         },
       );
       const latencyMs = Date.now() - startedAt.getTime();
@@ -405,6 +406,7 @@ export class ImageApplicationService {
           requestId,
           userId: authContext.userId,
           providerAccess,
+          metadata: { credentialScopeUsed },
         },
       );
       const latencyMs = Date.now() - startedAt.getTime();
@@ -682,6 +684,34 @@ export class ImageApplicationService {
     };
   }
 
+  async deleteJob(jobId: string, authContext: GatewayAuthContext) {
+    const tenantId = authContext.activeTenantId;
+    const user = await this.resolveUser(tenantId, authContext.emailHash);
+
+    return this.tenantRlsService.withTenantContext(tenantId, async (manager) => {
+      const jobScope = { id: jobId, tenantId, userId: user.id };
+      const deleted = await manager.getRepository(ImageJobEntity).delete(jobScope);
+      if (!deleted.affected) {
+        throw new NotFoundException('Image generation job not found.');
+      }
+
+      const resultRepository = manager.getRepository(ImageJobResultEntity);
+      const assetRepository = manager.getRepository(ImageAssetEntity);
+      const results = await resultRepository.find({ where: { jobId, tenantId } });
+      await resultRepository.delete({ jobId, tenantId });
+      for (const result of results) {
+        await assetRepository.delete({
+          id: result.assetId,
+          tenantId,
+          userId: user.id,
+          sourceType: 'generated',
+        });
+      }
+
+      return { deleted: true as const };
+    });
+  }
+
   async setAssetSaved(
     assetId: string,
     request: GatewayImageAssetSaveRequest,
@@ -691,30 +721,25 @@ export class ImageApplicationService {
       authContext.activeTenantId,
       authContext.emailHash,
     );
-    const asset = await this.tenantRlsService.withTenantContext(
+    return this.tenantRlsService.withTenantContext(
       authContext.activeTenantId,
-      async (manager) =>
-        manager.getRepository(ImageAssetEntity).findOne({
+      async (manager) => {
+        const repository = manager.getRepository(ImageAssetEntity);
+        const asset = await repository.findOne({
           where: {
             id: assetId,
             tenantId: authContext.activeTenantId,
             userId: user.id,
           },
-        }),
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!asset) {
+          throw new NotFoundException('Image asset not found.');
+        }
+        asset.isSaved = request.saved;
+        return { asset: this.mapAssetSummary(await repository.save(asset)) };
+      },
     );
-
-    if (!asset) {
-      throw new NotFoundException('Image asset not found.');
-    }
-
-    asset.isSaved = request.saved;
-    const savedAsset = await this.tenantRlsService.withTenantContext(
-      authContext.activeTenantId,
-      async (manager) => manager.getRepository(ImageAssetEntity).save(asset),
-    );
-    return {
-      asset: this.mapAssetSummary(savedAsset),
-    };
   }
 
   async updateAsset(
@@ -851,6 +876,10 @@ export class ImageApplicationService {
 
       const images: GatewayGeneratedImage[] = [];
       for (const [index, image] of providerResponse.images.entries()) {
+        if (image.storageUri) {
+          images.push(image);
+          continue;
+        }
         const storedAsset = await this.persistGeneratedAsset(
           imageAssetRepository,
           tenantId,
@@ -875,6 +904,12 @@ export class ImageApplicationService {
         });
       }
 
+      const storageOutputs = images.flatMap(({ storageUri, mimeType }, index) =>
+        storageUri ? [{ index, storageUri, mimeType }] : [],
+      );
+      if (storageOutputs.length) {
+        job.providerMetadata = { ...job.providerMetadata, storageOutputs };
+      }
       job.completedAt = new Date();
       await imageJobRepository.save(job);
 

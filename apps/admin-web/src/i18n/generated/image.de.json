@@ -29,6 +29,8 @@
   "imageRequestForm.cancelDelete": "Löschen abbrechen",
   "imageRequestForm.cancelDeleteReference": "Referenz löschen abbrechen",
   "imageRequestForm.deleteReference": "Referenz löschen",
+  "imageRequestForm.retryPreview": "Vorschau erneut laden",
+  "imageRequestForm.retryCatalog": "Referenzen erneut laden",
   "imageRequestForm.noUploadedReferencesMatchTheCurrentFilters": "Keine hochgeladenen Referenzen stimmen mit den aktuellen Filtern überein.",
   "imageRequestForm.page": "Seite",
   "imageRequestForm.close": "Schließen",

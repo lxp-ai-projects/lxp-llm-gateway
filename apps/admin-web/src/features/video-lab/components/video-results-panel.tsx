@@ -16,6 +16,7 @@ import {
 } from '@mantine/core';
 
 import type { GatewayVideoGenerationJob } from '../../../lib/api-client.types';
+import { DeleteGenerationButton } from '../../../components/delete-generation-button';
 import { formatDateTime } from '../../../i18n/format';
 import type { ReturnTypeUseVideoLab } from '../use-video-lab.types';
 
@@ -284,6 +285,7 @@ export function VideoResultsPanel({
               <Group>
                 <Button
                   disabled={
+                    job.canCancel !== true ||
                     videoLab.cancelMutation.isPending ||
                     job.status === 'failed' ||
                     job.status === 'cancelled'
@@ -295,22 +297,19 @@ export function VideoResultsPanel({
                   {t('videoResultsPanel.cancelJob')}
                 </Button>
                 <Button
-                  disabled={!job.request}
+                  disabled={!isTerminal || !job.request}
                   loading={videoLab.generateMutation.isPending}
                   onClick={() => void videoLab.retryJob(job)}
                   variant="light"
                 >
                   {t('videoResultsPanel.retry')}
                 </Button>
-                <Button
-                  color="red"
+                <DeleteGenerationButton
+                  kind="video"
                   disabled={!isTerminal || videoLab.deleteMutation.isPending}
-                  loading={videoLab.deleteMutation.isPending}
-                  onClick={() => void videoLab.deleteMutation.mutate(job.id)}
-                  variant="light"
-                >
-                  {t('videoResultsPanel.deleteJob')}
-                </Button>
+                  label={t('videoResultsPanel.deleteJob')}
+                  onDelete={() => videoLab.deleteMutation.mutateAsync(job.id)}
+                />
               </Group>
             ) : (
               <Group>
@@ -322,15 +321,12 @@ export function VideoResultsPanel({
                 >
                   {t('videoResultsPanel.retry')}
                 </Button>
-                <Button
-                  color="red"
+                <DeleteGenerationButton
+                  kind="video"
                   disabled={videoLab.deleteMutation.isPending}
-                  loading={videoLab.deleteMutation.isPending}
-                  onClick={() => void videoLab.deleteMutation.mutate(job.id)}
-                  variant="light"
-                >
-                  {t('videoResultsPanel.deleteJob')}
-                </Button>
+                  label={t('videoResultsPanel.deleteJob')}
+                  onDelete={() => videoLab.deleteMutation.mutateAsync(job.id)}
+                />
               </Group>
             )}
 

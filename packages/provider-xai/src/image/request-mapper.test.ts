@@ -59,3 +59,16 @@ test('buildXAiImageEditRequest maps reference images to passthrough URLs', async
     ],
   });
 });
+
+test('Grok Imagine Image 2.0 maps mentions to the corresponding source images', async () => {
+  const model = { ...resolveXAiImageModelDescriptor('grok-imagine-image'), id: 'grok-imagine-image-2.0' };
+  const body = await buildXAiImageEditRequest({
+    prompt: 'Use (@image2) as the background for @image1.',
+    images: [
+      { type: 'image_url', url: 'https://example.com/subject.png' },
+      { type: 'image_url', url: 'https://example.com/background.png' },
+    ],
+  }, model, async () => [{ address: '93.184.216.34', family: 4 }]);
+
+  assert.equal(body.prompt, 'Use (<IMAGE_1>) as the background for <IMAGE_0>.');
+});

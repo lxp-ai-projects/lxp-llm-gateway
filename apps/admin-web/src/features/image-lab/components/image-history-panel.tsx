@@ -19,6 +19,7 @@ import { useState } from 'react';
 
 import { formatDateTime } from '../../../i18n/format';
 import { getLocalizedErrorMessage } from '../../../i18n/errors';
+import { DeleteGenerationButton } from '../../../components/delete-generation-button';
 import { copyText } from '../../../lib/copy-text';
 import type { ReturnTypeUseImageLab } from '../use-image-lab.types';
 
@@ -310,47 +311,56 @@ export function ImageHistoryPanel({
                         </Accordion.Item>
                       </Accordion>
 
-                      {primaryImage ? (
-                        <Group gap="xs">
-                          <Button
-                            data-testid={`history-use-${primaryImage.id}`}
-                            onClick={() =>
-                              imageLab.addReferenceAsset(primaryImage)
-                            }
-                            size="compact-sm"
-                            variant="light"
-                          >
-                            {t('imageHistoryPanel.useAsReference')}
-                          </Button>
-                          <Button
-                            data-testid={`history-view-${primaryImage.id}`}
-                            onClick={() =>
-                              setSelectedImage({
-                                src: primarySrc ?? '',
-                                alt: primaryAlt,
-                              })
-                            }
-                            size="compact-sm"
-                            variant="default"
-                          >
-                            {t('imageHistoryPanel.viewFullSize')}
-                          </Button>
-                          <Button
-                            onClick={() =>
-                              imageLab.saveMutation.mutate({
-                                assetId: primaryImage.id,
-                                saved: !primaryImage.saved,
-                              })
-                            }
-                            size="compact-sm"
-                            variant="default"
-                          >
-                            {primaryImage.saved
-                              ? t('imageHistoryPanel.savedAction')
-                              : t('imageHistoryPanel.saveAction')}
-                          </Button>
-                        </Group>
-                      ) : null}
+                      <Group gap="xs">
+                        {primaryImage ? (
+                          <>
+                            <Button
+                              data-testid={`history-use-${primaryImage.id}`}
+                              onClick={() =>
+                                imageLab.addReferenceAsset(primaryImage)
+                              }
+                              size="compact-sm"
+                              variant="light"
+                            >
+                              {t('imageHistoryPanel.useAsReference')}
+                            </Button>
+                            <Button
+                              data-testid={`history-view-${primaryImage.id}`}
+                              onClick={() =>
+                                setSelectedImage({
+                                  src: primarySrc ?? '',
+                                  alt: primaryAlt,
+                                })
+                              }
+                              size="compact-sm"
+                              variant="default"
+                            >
+                              {t('imageHistoryPanel.viewFullSize')}
+                            </Button>
+                            <Button
+                              onClick={() =>
+                                imageLab.saveMutation.mutate({
+                                  assetId: primaryImage.id,
+                                  saved: !primaryImage.saved,
+                                })
+                              }
+                              size="compact-sm"
+                              variant="default"
+                            >
+                              {primaryImage.saved
+                                ? t('imageHistoryPanel.savedAction')
+                                : t('imageHistoryPanel.saveAction')}
+                            </Button>
+                          </>
+                        ) : null}
+                        <DeleteGenerationButton
+                          kind="image"
+                          disabled={imageLab.deleteJobMutation.isPending}
+                          label={t('common:actions.delete')}
+                          onDelete={() => imageLab.deleteJobMutation.mutateAsync(item)}
+                          size="compact-sm"
+                        />
+                      </Group>
                     </Stack>
                   </Card>
                 );

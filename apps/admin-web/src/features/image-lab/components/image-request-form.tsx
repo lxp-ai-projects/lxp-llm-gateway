@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { ReferencePromptInput } from '../../../components/reference-prompt-input';
+import { ReferenceFavoriteButton, ReferenceSuggestions } from '../../../components/reference-suggestions';
 import {
   Accordion,
   ActionIcon,
@@ -9,6 +11,7 @@ import {
   Checkbox,
   Group,
   Image,
+  Loader,
   LoadingOverlay,
   Modal,
   NumberInput,
@@ -18,11 +21,11 @@ import {
   Stack,
   Text,
   TextInput,
-  Textarea,
   Tooltip,
   Title,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { gatewayApiClient } from '../../../lib/api-client';
 import { formatDateTime } from '../../../i18n/format';
 import {
   IconCheck,
@@ -45,12 +48,64 @@ import type {
 } from '../../../lib/api-client.types';
 import type { ReturnTypeUseImageLab } from '../use-image-lab.types';
 
+function ReferenceThumbnail({ assetId, src, alt }: { assetId: string; src: string | undefined; alt: string }) {
+  const { t } = useTranslation('image');
+  const [attempt, setAttempt] = useState(src ? 0 : 1);
+  const [preview, setPreview] = useState<string>();
+  const [failed, setFailed] = useState(false);
+
+  // A plain image request can't refresh an expired access cookie. Retry only
+  // through the authenticated asset route, never a URL supplied by a reference.
+  useEffect(() => {
+    if (!attempt) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
+    void gatewayApiClient.getImageAssetContent(assetId, signal)
+      .then(blob => {
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setPreview(objectUrl);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [assetId, attempt]);
+
+  if (failed) {
+    return (
+      <Button variant="light" onClick={() => {
+        setPreview(undefined);
+        setFailed(false);
+        setAttempt(value => value + 1);
+      }}>
+        {t('imageRequestForm.retryPreview')}
+      </Button>
+    );
+  }
+  if (attempt && !preview) return <Loader size="sm" />;
+  return (
+    <Image
+      alt={alt}
+      h={120}
+      radius="md"
+      src={preview ?? src}
+      onError={() => attempt ? setFailed(true) : setAttempt(1)}
+    />
+  );
+}
+
 export function ImageRequestForm({
   imageLab,
 }: {
   imageLab: ReturnTypeUseImageLab;
 }) {
   const { t } = useTranslation('image');
+  const { t: referenceText } = useTranslation('common');
   const REFERENCE_CATALOG_PAGE_SIZE = 6;
   const [renameDrafts, setRenameDrafts] = useState<Record<string, string>>({});
   const [pendingDeleteAssetId, setPendingDeleteAssetId] = useState<
@@ -64,6 +119,7 @@ export function ImageRequestForm({
   const [assetFilter, setAssetFilter] = useState<
     'all' | 'available' | 'selected'
   >('all');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [referenceCatalogPage, setReferenceCatalogPage] = useState(1);
   const [showProviderLoadingOverlay, setShowProviderLoadingOverlay] =
     useState(false);
@@ -71,7 +127,7 @@ export function ImageRequestForm({
   const capabilities = imageLab.selectedCapabilities;
   const aspectRatios = capabilities?.supportedImageAspectRatios ?? [];
   const responseFormats = capabilities?.supportedImageResponseFormats ?? [];
-  const resolutions = capabilities?.supportedImageResolutions ?? [];
+  const resolutions = capabilities?.supportedImageResolutions?.filter((option) => !option.requiresExternalStorage) ?? [];
   const backgrounds = capabilities?.supportedImageBackgrounds ?? [];
   const qualities = capabilities?.supportedImageQualities ?? [];
   const moderations = capabilities?.supportedImageModerations ?? [];
@@ -98,11 +154,16 @@ export function ImageRequestForm({
     imageLab.selectedProvider?.providerId === 'nanogpt' &&
     isOpenAiAlignedGptImageModel;
   const selectedReferenceCount = imageLab.references.length;
+  const selectedAssetIds = new Set(imageLab.references.flatMap(
+    (reference) => reference.kind === 'asset' ? [reference.assetId] : [],
+  ));
+  const { scope, isFavorite, toggleFavorite, suggest } = imageLab.referencePreferences;
   const selectedReferencesLabel = t('imageRequestForm.selectedReferences', {
     count: selectedReferenceCount,
   });
   const filteredReferenceAssets = imageLab.referenceAssets
     .filter((asset) => {
+      if (onlyFavorites && !isFavorite(asset.id)) return false;
       const normalizedSearch = assetSearch.trim().toLowerCase();
       if (
         normalizedSearch &&
@@ -113,10 +174,7 @@ export function ImageRequestForm({
         return false;
       }
 
-      const alreadySelected = imageLab.references.some(
-        (reference) =>
-          reference.kind === 'asset' && reference.assetId === asset.id,
-      );
+      const alreadySelected = selectedAssetIds.has(asset.id);
 
       if (assetFilter === 'available') {
         return !alreadySelected;
@@ -143,9 +201,10 @@ export function ImageRequestForm({
     1,
     Math.ceil(filteredReferenceAssets.length / REFERENCE_CATALOG_PAGE_SIZE),
   );
+  const currentPage = Math.min(referenceCatalogPage, referenceCatalogTotalPages);
   const paginatedReferenceAssets = filteredReferenceAssets.slice(
-    (referenceCatalogPage - 1) * REFERENCE_CATALOG_PAGE_SIZE,
-    referenceCatalogPage * REFERENCE_CATALOG_PAGE_SIZE,
+    (currentPage - 1) * REFERENCE_CATALOG_PAGE_SIZE,
+    currentPage * REFERENCE_CATALOG_PAGE_SIZE,
   );
   const referenceLimitReached =
     imageLab.references.length >= imageLab.maxReferenceImages;
@@ -165,6 +224,7 @@ export function ImageRequestForm({
 
   function openReferenceCatalog() {
     setReferenceCatalogOpened(true);
+    if (scope) void imageLab.assetsQuery.refetch({ cancelRefetch: false });
   }
 
   function closeReferenceCatalog() {
@@ -251,33 +311,44 @@ export function ImageRequestForm({
               label={t('imageRequestForm.filter')}
               onChange={(value) => {
                 setAssetFilter(
-                  (value as 'all' | 'available' | 'selected') ?? 'all',
+                  (value as typeof assetFilter) ?? 'all',
                 );
                 setReferenceCatalogPage(1);
               }}
               value={assetFilter}
             />
           </Group>
+          <Checkbox
+            checked={onlyFavorites}
+            label={referenceText('referenceLibrary.favoritesOnly')}
+            onChange={(event) => {
+              setOnlyFavorites(event.currentTarget.checked);
+              setReferenceCatalogPage(1);
+            }}
+          />
 
+          {imageLab.assetsQuery.isFetching && <Loader size="sm" />}
+          {imageLab.assetsQuery.isError && (
+            <Alert color="red">
+              <Button variant="light" onClick={() => void imageLab.assetsQuery.refetch()}>
+                {t('imageRequestForm.retryCatalog')}
+              </Button>
+            </Alert>
+          )}
           {paginatedReferenceAssets.length ? (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
               {paginatedReferenceAssets.map((asset) => {
-                const alreadySelected = imageLab.references.some(
-                  (reference) =>
-                    reference.kind === 'asset' &&
-                    reference.assetId === asset.id,
-                );
+                const alreadySelected = selectedAssetIds.has(asset.id);
 
                 return (
                   <Card key={asset.id} padding="sm" radius="md" withBorder>
                     <Stack gap="xs">
-                      <Image
+                      <ReferenceThumbnail
+                        assetId={asset.id}
                         alt={
                           asset.label ??
                           t('imageRequestForm.uploadedReferenceAsset')
                         }
-                        h={120}
-                        radius="md"
                         src={imageLab.mediaUrl(asset.contentUrl)}
                       />
                       <Text lineClamp={2} size="sm">
@@ -319,7 +390,12 @@ export function ImageRequestForm({
                         }}
                         value={renameDrafts[asset.id] ?? asset.label ?? ''}
                       />
-                      <Group justify="flex-end" wrap="nowrap">
+                      <Group gap="xs" justify="flex-end" wrap="wrap">
+                        <ReferenceFavoriteButton
+                          favorite={isFavorite(asset.id)}
+                          label={asset.label ?? referenceText('referenceLibrary.untitled')}
+                          onToggle={() => toggleFavorite(asset.id)}
+                        />
                         <Tooltip
                           label={
                             alreadySelected
@@ -432,21 +508,21 @@ export function ImageRequestForm({
                 );
               })}
             </SimpleGrid>
-          ) : (
+          ) : imageLab.assetsQuery.isSuccess && !imageLab.assetsQuery.isFetching ? (
             <Text c="dimmed" size="sm">
               {t('imageRequestForm.noUploadedReferencesMatchTheCurrentFilters')}
             </Text>
-          )}
+          ) : null}
 
           <Group justify="space-between" wrap="wrap">
             <Text c="dimmed" size="sm">
               {t('imageRequestForm.page')}
-              {referenceCatalogPage} / {referenceCatalogTotalPages}
+              {currentPage} / {referenceCatalogTotalPages}
             </Text>
             <Pagination
               onChange={setReferenceCatalogPage}
               total={referenceCatalogTotalPages}
-              value={referenceCatalogPage}
+              value={currentPage}
             />
             <Button onClick={closeReferenceCatalog} variant="default">
               {t('imageRequestForm.close')}
@@ -519,14 +595,11 @@ export function ImageRequestForm({
               </Accordion.Control>
               <Accordion.Panel>
                 <Stack gap="md">
-                  <Textarea
-                    autosize
+                  <ReferencePromptInput
                     data-testid="image-prompt-input"
                     label={t('imageRequestForm.prompt')}
-                    minRows={5}
-                    onChange={(event) =>
-                      imageLab.setPrompt(event.currentTarget.value)
-                    }
+                    onChange={imageLab.setPrompt}
+                    references={imageLab.references}
                     value={imageLab.prompt}
                   />
 
@@ -755,6 +828,13 @@ export function ImageRequestForm({
                 {selectedReferencesLabel}
               </Accordion.Control>
               <Accordion.Panel>
+                {imageLab.supportsImageEditing && !referenceLimitReached && (
+                  <ReferenceSuggestions
+                    assets={suggest(imageLab.referenceAssets, selectedAssetIds)}
+                    mediaUrl={imageLab.mediaUrl}
+                    onSelect={imageLab.addReferenceAsset}
+                  />
+                )}
                 {imageLab.references.length ? (
                   <Stack gap="xs">
                     {imageLab.references.map((reference) => (
@@ -766,19 +846,31 @@ export function ImageRequestForm({
                       >
                         <Group
                           align="flex-start"
-                          justify="space-between"
-                          wrap="nowrap"
+                          gap="xs"
+                          wrap="wrap"
                         >
-                          <Group align="flex-start" wrap="nowrap">
+                          <Group
+                            align="flex-start"
+                            flex="1 1 10rem"
+                            gap="xs"
+                            miw={0}
+                            wrap="nowrap"
+                          >
                             <Image
                               alt={reference.label}
+                              flex="0 0 auto"
                               h={72}
                               radius="md"
                               src={reference.previewUrl}
                               w={72}
                             />
-                            <Stack gap={4}>
-                              <Text lineClamp={2} size="sm">
+                            <Stack gap={4} miw={0}>
+                              <Text
+                                lineClamp={2}
+                                size="sm"
+                                style={{ overflowWrap: 'anywhere' }}
+                                title={reference.label}
+                              >
                                 {reference.label}
                               </Text>
                               <Badge size="sm" variant="light">
@@ -795,7 +887,9 @@ export function ImageRequestForm({
                               label: reference.label,
                             })}
                             color="red"
+                            flex="0 0 auto"
                             leftSection={<IconTrash size={14} />}
+                            ms="auto"
                             onClick={() =>
                               imageLab.removeReference(reference.id)
                             }

@@ -15,15 +15,37 @@ import type {
   VideoProviderCatalog,
 } from '@lxp/domain';
 
+export function isStoredProviderDestinationAllowed(providerId: ProviderId, access: ProviderAccessConfig): boolean {
+  if (providerId !== 'xai' && providerId !== 'google') return true;
+  const hosts = providerId === 'xai'
+    ? ['api.x.ai']
+    : ['generativelanguage.googleapis.com', 'aiplatform.googleapis.com'];
+  const endpoints = [
+    access.baseUrl,
+    ...Object.entries(access.headers ?? {})
+      .filter(([name]) => name.toLowerCase() === 'x-google-native-base-url')
+      .map(([, value]) => value),
+  ];
+  return endpoints.every(endpoint => {
+    if (!endpoint) return true;
+    if (!URL.canParse(endpoint)) return false;
+    const url = new URL(endpoint);
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+      !url.search && !url.hash && hosts.includes(url.hostname);
+  });
+}
+
 export interface ProviderAccessConfig {
   baseUrl?: string;
   apiKey?: string;
   headers?: Record<string, string>;
+  googleCloudStoragePrefixes?: string[];
 }
 
 export interface ProviderExecutionContext {
   requestId: string;
   userId: string;
+  tenantId?: string;
   providerAccess: ProviderAccessConfig;
   signal?: AbortSignal;
   metadata?: Record<string, unknown>;
@@ -33,7 +55,26 @@ export interface ProviderModel {
   id: string;
   displayName: string;
   capabilities?: Partial<ModelCapability>;
+  discovery?: {
+    source: string;
+    refreshedAt: string;
+    stale: boolean;
+    availability: 'catalog-visible' | 'unknown';
+    supportedOperations?: Array<'chat' | 'image-generation' | 'image-edit' | 'video-generation' | 'video-edit' | 'video-extension'>;
+    executableOperations?: Array<'chat' | 'image-generation' | 'image-edit' | 'video-generation' | 'video-edit' | 'video-extension'>;
+    version?: string;
+    aliases?: string[];
+    description?: string;
+    inputModalities?: string[];
+    outputModalities?: string[];
+    apiMethods?: string[];
+    inputTokenLimit?: number;
+    outputTokenLimit?: number;
+  };
 }
+
+export { DiscoveryHttpError, ModelDiscoveryCache, fetchDiscoveryPage } from './model-discovery.js';
+export { readBoundedResponse } from './bounded-response.js';
 
 export interface ProviderModelDescriptor extends ProviderModel {
   capabilities: Partial<ModelCapability>;
@@ -91,6 +132,9 @@ export interface LlmProviderAdapter {
     context: ProviderExecutionContext,
   ): Promise<GatewayVideoGenerationJob>;
 
+  /** Configured timeout for one status lookup, excluding output ingestion. */
+  readonly videoPollTimeoutMs?: number;
+
   getVideoGenerationJob?(
     jobId: string,
     context: ProviderExecutionContext,
@@ -109,7 +153,9 @@ export interface LlmProviderAdapter {
 }
 
 export {
+  RetryablePreSubmissionError,
   fetchPublicImageReferenceAsDataUrl,
+  fetchPublicHttpsMedia,
   parseDataUrlReference,
   resolveGatewayImageReference,
   validatePublicHttpsImageUrl,
